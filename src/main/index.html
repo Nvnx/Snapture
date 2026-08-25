@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:"
+    />
+    <title>NanoCapture</title>
+    <link rel="stylesheet" href="./main.css" />
+  </head>
+  <body class="main-body">
+    <header class="titlebar">
+      <span class="title">NanoCapture</span>
+      <span class="spacer"></span>
+      <div class="actions">
+        <button id="win-min" title="Minimize"></button>
+        <button id="win-max" title="Maximize"></button>
+        <button id="win-close" class="close" title="Close to tray"></button>
+      </div>
+    </header>
+
+    <div class="capture-bar">
+      <button class="capture-btn" data-capture="region">
+        <span class="glyph"></span>
+        <span class="label">Region</span>
+        <span class="hk" data-hk="captureRegion"></span>
+      </button>
+      <button class="capture-btn" data-capture="fullscreen">
+        <span class="glyph"></span>
+        <span class="label">Full screen</span>
+        <span class="hk" data-hk="captureFullscreen"></span>
+      </button>
+      <button class="capture-btn" data-capture="activeWindow">
+        <span class="glyph"></span>
+        <span class="label">Window</span>
+        <span class="hk" data-hk="captureActiveWindow"></span>
+      </button>
+      <button class="capture-btn" data-capture="lastRegion">
+        <span class="glyph"></span>
+        <span class="label">Last region</span>
+        <span class="hk" data-hk="captureLastRegion"></span>
+      </button>
+    </div>
+
+    <nav class="tabs">
+      <button data-tab="history" class="active">Captures</button>
+      <button data-tab="settings">Settings</button>
+      <span class="spacer"></span>
+      <button id="open-folder" class="btn ghost"></button>
+      <button id="clear-history" class="btn ghost danger"></button>
+    </nav>
+
+    <main class="content">
+      <section id="tab-history" class="tab-panel">
+        <div id="grid" class="grid"></div>
+        <div id="empty" class="empty" hidden>
+          <div class="empty-glyph"></div>
+          <p>No captures yet</p>
+          <span>Press the hotkey or use the buttons above.</span>
+        </div>
+      </section>
+
+      <section id="tab-settings" class="tab-panel" hidden></section>
+    </main>
+
+    <footer class="statusbar">
+      <span id="status"></span>
+      <span class="spacer"></span>
+      <span id="version"></span>
+    </footer>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

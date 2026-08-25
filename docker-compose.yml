@@ -1,0 +1,32 @@
+services:
+  # docker compose run --rm build
+  #   -> writes dist/ and dist_electron/ back onto the host
+  build:
+    build: .
+    image: nanocapture-builder
+    working_dir: /project
+    volumes:
+      - .:/project
+      # Keep the container's Linux node_modules out of the host tree, which
+      # holds the Windows-native Electron used by `npm run dev`.
+      - node_modules:/project/node_modules
+      - electron_cache:/root/.cache/electron
+      - builder_cache:/root/.cache/electron-builder
+    command: npm run dist
+
+  # docker compose run --rm shell   -> poke around the build environment
+  shell:
+    build: .
+    image: nanocapture-builder
+    working_dir: /project
+    volumes:
+      - .:/project
+      - node_modules:/project/node_modules
+      - electron_cache:/root/.cache/electron
+      - builder_cache:/root/.cache/electron-builder
+    entrypoint: /bin/bash
+
+volumes:
+  node_modules:
+  electron_cache:
+  builder_cache:

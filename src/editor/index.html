@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:"
+    />
+    <title>NanoCapture Editor</title>
+    <link rel="stylesheet" href="./editor.css" />
+  </head>
+  <body class="editor-body">
+    <header class="titlebar">
+      <span class="title">NanoCapture &mdash; Editor</span>
+      <span id="meta" class="meta"></span>
+      <span class="spacer"></span>
+      <div class="actions">
+        <button id="win-min" title="Minimize"></button>
+        <button id="win-max" title="Maximize"></button>
+        <button id="win-close" class="close" title="Close"></button>
+      </div>
+    </header>
+
+    <div class="toolstrip">
+      <div id="tools" class="tools"></div>
+      <span class="spacer"></span>
+      <div class="history-actions">
+        <button id="undo" class="icon-btn" title="Undo (Ctrl+Z)"></button>
+        <button id="redo" class="icon-btn" title="Redo (Ctrl+Y)"></button>
+      </div>
+      <div class="divider"></div>
+      <div class="finish-actions">
+        <button id="act-copy" class="btn" title="Copy to clipboard (Ctrl+C)"></button>
+        <button id="act-saveas" class="btn" title="Save as... (Ctrl+Shift+S)"></button>
+        <button id="act-print" class="btn ghost" title="Print"></button>
+        <button id="act-done" class="btn primary" title="Finish (Ctrl+S)"></button>
+      </div>
+    </div>
+
+    <div id="props" class="props"></div>
+
+    <main id="stage-wrap" class="stage-wrap">
+      <div id="canvas-holder" class="canvas-holder">
+        <canvas id="canvas"></canvas>
+        <textarea id="text-input" class="text-input" spellcheck="false" hidden></textarea>
+      </div>
+    </main>
+
+    <footer class="statusbar">
+      <span id="status-size"></span>
+      <span class="spacer"></span>
+      <span id="status-pos"></span>
+      <div class="zoom">
+        <button id="zoom-out" title="Zoom out">-</button>
+        <button id="zoom-fit" title="Fit / 100%">100%</button>
+        <button id="zoom-in" title="Zoom in">+</button>
+      </div>
+    </footer>
+
+    <script type="module" src="./editor.js"></script>
+  </body>
+</html>

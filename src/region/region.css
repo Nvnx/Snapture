@@ -1,0 +1,231 @@
+@import '../shared/theme.css';
+
+.region-body {
+  background: #000;
+  cursor: none;
+  overflow: hidden;
+}
+
+/* Every overlay is click-through: the window itself handles the pointer. */
+.layer,
+#sel,
+#magnifier,
+#hud,
+#window-label,
+.hint {
+  position: fixed;
+  pointer-events: none;
+}
+
+.layer {
+  inset: 0;
+}
+
+#shots canvas {
+  position: absolute;
+  display: block;
+}
+
+/* ------------------------------------------------------------------ dim */
+
+.band {
+  position: absolute;
+  background: rgba(0, 0, 0, var(--dim, 0.45));
+}
+
+/* ------------------------------------------------------------ crosshair */
+
+#hair-v,
+#hair-h {
+  position: absolute;
+  background: var(--accent);
+  opacity: 0.45;
+  will-change: transform;
+}
+
+#hair-v {
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 100%;
+}
+
+#hair-h {
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 1px;
+}
+
+/* ------------------------------------------------------------ selection */
+
+#sel {
+  top: 0;
+  left: 0;
+  outline: 1px solid var(--accent);
+  will-change: transform, width, height;
+}
+
+#sel .thirds {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.1s linear;
+  background-image:
+    linear-gradient(to right, transparent calc(33.333% - 1px), rgba(255, 255, 255, 0.18) calc(33.333% - 1px), rgba(255, 255, 255, 0.18) 33.333%, transparent 33.333%),
+    linear-gradient(to right, transparent calc(66.666% - 1px), rgba(255, 255, 255, 0.18) calc(66.666% - 1px), rgba(255, 255, 255, 0.18) 66.666%, transparent 66.666%),
+    linear-gradient(to bottom, transparent calc(33.333% - 1px), rgba(255, 255, 255, 0.18) calc(33.333% - 1px), rgba(255, 255, 255, 0.18) 33.333%, transparent 33.333%),
+    linear-gradient(to bottom, transparent calc(66.666% - 1px), rgba(255, 255, 255, 0.18) calc(66.666% - 1px), rgba(255, 255, 255, 0.18) 66.666%, transparent 66.666%);
+}
+
+#sel.roomy .thirds {
+  opacity: 1;
+}
+
+#sel .handle {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  background: var(--accent);
+  border: 1px solid #0b0d10;
+  box-sizing: content-box;
+  opacity: 0;
+}
+
+#sel.adjustable .handle {
+  opacity: 1;
+}
+
+#sel .handle.nw { left: -5px; top: -5px; }
+#sel .handle.n  { left: calc(50% - 5px); top: -5px; }
+#sel .handle.ne { right: -5px; top: -5px; }
+#sel .handle.e  { right: -5px; top: calc(50% - 5px); }
+#sel .handle.se { right: -5px; bottom: -5px; }
+#sel .handle.s  { left: calc(50% - 5px); bottom: -5px; }
+#sel .handle.sw { left: -5px; bottom: -5px; }
+#sel .handle.w  { left: -5px; top: calc(50% - 5px); }
+
+#sel.window-hover {
+  outline-style: dashed;
+}
+
+#window-label {
+  top: 0;
+  left: 0;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(16, 18, 22, 0.9);
+  color: #e7eaf0;
+  font-size: 12px;
+  white-space: nowrap;
+  will-change: transform;
+}
+
+/* ------------------------------------------------------------ magnifier */
+
+#magnifier {
+  top: 0;
+  left: 0;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  image-rendering: pixelated;
+  will-change: transform;
+}
+
+/* ------------------------------------------------------------------ hud */
+
+.hud {
+  top: 0;
+  left: 0;
+  z-index: 10;
+  background: rgba(16, 18, 22, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  padding: 7px 9px;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.6;
+  color: #e7eaf0;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+  will-change: transform;
+}
+
+.hud-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hud-label {
+  color: #7d8694;
+  width: 52px;
+}
+
+#hud-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  display: inline-block;
+}
+
+/* Confirm bar shown when the selection is adjustable. */
+.region-toolbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 12;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: rgba(22, 24, 28, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  cursor: default;
+  pointer-events: auto;
+}
+
+.region-toolbar button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 30px;
+  border-radius: 5px;
+  color: var(--text-dim);
+}
+
+.region-toolbar button:hover {
+  background: #2f343d;
+  color: var(--text);
+}
+
+.region-toolbar button.accent:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.hint {
+  left: 50%;
+  bottom: 26px;
+  transform: translateX(-50%);
+  z-index: 10;
+  display: flex;
+  gap: 16px;
+  padding: 8px 14px;
+  background: rgba(16, 18, 22, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: #aab3c0;
+  transition: opacity 0.25s ease;
+}
+
+.hint b {
+  color: #fff;
+  font-weight: 600;
+}
+
+.hint.faded {
+  opacity: 0;
+}

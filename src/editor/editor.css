@@ -1,0 +1,256 @@
+@import '../shared/theme.css';
+
+.editor-body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.titlebar .meta {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-faint);
+  -webkit-app-region: no-drag;
+}
+
+/* ------------------------------------------------------------ toolstrip */
+
+.toolstrip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--line-soft);
+  flex: none;
+}
+
+.tools {
+  display: flex;
+  gap: 2px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-soft);
+  border-radius: 7px;
+  padding: 3px;
+}
+
+.tools button {
+  width: 32px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  color: var(--text-dim);
+  position: relative;
+}
+
+.tools button:hover {
+  background: #2a2e36;
+  color: var(--text);
+}
+
+.tools button.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.icon-btn {
+  width: 32px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  color: var(--text-dim);
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: #2a2e36;
+  color: var(--text);
+}
+
+.icon-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+
+.divider {
+  width: 1px;
+  height: 22px;
+  background: var(--line);
+}
+
+.history-actions,
+.finish-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* ------------------------------------------------------- property strip */
+
+.props {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 12px;
+  min-height: 44px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line-soft);
+  flex: none;
+  flex-wrap: wrap;
+}
+
+.prop {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.prop > label {
+  color: var(--text-faint);
+}
+
+.swatches {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  cursor: pointer;
+}
+
+.swatch.active {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.swatch.none {
+  background:
+    linear-gradient(45deg, transparent 45%, var(--danger) 45%, var(--danger) 55%, transparent 55%),
+    #2a2e36;
+}
+
+input[type='color'] {
+  width: 26px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+
+.prop input[type='range'] {
+  width: 96px;
+}
+
+.prop .value {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text);
+  min-width: 30px;
+  text-align: right;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+/* ------------------------------------------------------------ canvas area */
+
+.stage-wrap {
+  flex: 1;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+  background:
+    repeating-conic-gradient(#1a1d22 0% 25%, #15171b 0% 50%) 50% / 20px 20px;
+}
+
+.canvas-holder {
+  position: relative;
+  line-height: 0;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.55);
+}
+
+#canvas {
+  display: block;
+  cursor: crosshair;
+  image-rendering: auto;
+}
+
+#canvas.tool-select {
+  cursor: default;
+}
+
+#canvas.grabbing {
+  cursor: grabbing;
+}
+
+.text-input {
+  position: absolute;
+  z-index: 5;
+  margin: 0;
+  padding: 0;
+  border: 1px dashed var(--accent);
+  background: rgba(0, 0, 0, 0.25);
+  color: #fff;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+  line-height: 1.25;
+  user-select: text;
+}
+
+/* ------------------------------------------------------------- statusbar */
+
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+  height: 28px;
+  background: var(--bg-raised);
+  border-top: 1px solid var(--line-soft);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-faint);
+  flex: none;
+}
+
+.statusbar .spacer {
+  flex: 1;
+}
+
+.zoom {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+}
+
+.zoom button {
+  min-width: 24px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.zoom button:hover {
+  background: #2a2e36;
+  color: var(--text);
+}

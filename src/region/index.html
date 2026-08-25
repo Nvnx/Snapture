@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:" />
+    <title>NanoCapture Region</title>
+    <link rel="stylesheet" href="./region.css" />
+  </head>
+  <body class="region-body">
+    <!-- The frozen desktop: one canvas per monitor, painted once and never
+         touched again, so the screenshot reaches the GPU a single time. -->
+    <div id="shots" class="layer"></div>
+
+    <!-- Four solid bands form the dim. Moving the selection just repositions
+         them, which costs nothing next to redrawing the screenshot. -->
+    <div id="mask" class="layer">
+      <div class="band" id="band-top"></div>
+      <div class="band" id="band-bottom"></div>
+      <div class="band" id="band-left"></div>
+      <div class="band" id="band-right"></div>
+    </div>
+
+    <div id="crosshair" class="layer">
+      <div id="hair-v"></div>
+      <div id="hair-h"></div>
+    </div>
+
+    <div id="sel" hidden>
+      <div class="thirds"></div>
+      <i class="handle nw"></i><i class="handle n"></i><i class="handle ne"></i>
+      <i class="handle e"></i><i class="handle se"></i><i class="handle s"></i>
+      <i class="handle sw"></i><i class="handle w"></i>
+    </div>
+
+    <div id="window-label" hidden></div>
+
+    <canvas id="magnifier" hidden></canvas>
+
+    <div id="hud" class="hud" hidden>
+      <div class="hud-row"><span class="hud-label">Position</span><span id="hud-pos">0, 0</span></div>
+      <div class="hud-row"><span class="hud-label">Size</span><span id="hud-size">0 x 0</span></div>
+      <div class="hud-row"><span class="hud-label">Color</span><span id="hud-color">#000000</span><i id="hud-swatch"></i></div>
+    </div>
+
+    <div id="toolbar" class="region-toolbar" hidden></div>
+
+    <div id="hint" class="hint">
+      <span><b>Drag</b> to select</span>
+      <span><b>Click</b> a window to grab it</span>
+      <span><b>Shift</b> square</span>
+      <span><b>Enter</b> capture</span>
+      <span><b>E</b> edit</span>
+      <span><b>C</b> copy colour</span>
+      <span><b>Right-click</b> cancel</span>
+    </div>
+
+    <script type="module" src="./region.js"></script>
+  </body>
+</html>
