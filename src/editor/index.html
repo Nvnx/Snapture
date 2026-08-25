@@ -10,52 +10,43 @@
     <link rel="stylesheet" href="./editor.css" />
   </head>
   <body class="editor-body">
-    <header class="titlebar">
-      <span class="title">NanoCapture &mdash; Editor</span>
-      <span id="meta" class="meta"></span>
-      <span class="spacer"></span>
-      <div class="actions">
-        <button id="win-min" title="Minimize"></button>
-        <button id="win-max" title="Maximize"></button>
-        <button id="win-close" class="close" title="Close"></button>
+    <!-- The whole strip is the drag handle; the dock itself is not, so its
+         buttons stay clickable. -->
+    <div id="dockbar">
+      <div id="dock" class="dock">
+        <div class="dock-row">
+          <div id="tools" class="group"></div>
+          <span class="sep"></span>
+          <div class="group">
+            <button id="undo" class="dock-btn" title="Undo (Ctrl+Z)"></button>
+            <button id="redo" class="dock-btn" title="Redo (Ctrl+Y)"></button>
+          </div>
+          <span class="sep"></span>
+          <div class="group">
+            <button id="act-copy" class="dock-btn" title="Copy to clipboard (Ctrl+C)"></button>
+            <button id="act-saveas" class="dock-btn" title="Save as... (Ctrl+Shift+S)"></button>
+            <button id="act-print" class="dock-btn" title="Print"></button>
+            <button id="act-done" class="dock-btn primary" title="Finish (Ctrl+S)"></button>
+          </div>
+        </div>
+        <div class="dock-row secondary">
+          <div id="props" class="props"></div>
+          <span class="readout"><span id="readout-size"></span><span id="readout-pos"></span></span>
+        </div>
       </div>
-    </header>
 
-    <div class="toolstrip">
-      <div id="tools" class="tools"></div>
-      <span class="spacer"></span>
-      <div class="history-actions">
-        <button id="undo" class="icon-btn" title="Undo (Ctrl+Z)"></button>
-        <button id="redo" class="icon-btn" title="Redo (Ctrl+Y)"></button>
-      </div>
-      <div class="divider"></div>
-      <div class="finish-actions">
-        <button id="act-copy" class="btn" title="Copy to clipboard (Ctrl+C)"></button>
-        <button id="act-saveas" class="btn" title="Save as... (Ctrl+Shift+S)"></button>
-        <button id="act-print" class="btn ghost" title="Print"></button>
-        <button id="act-done" class="btn primary" title="Finish (Ctrl+S)"></button>
+      <div id="winctl">
+        <button id="win-min" title="Minimize"></button>
+        <button id="win-close" class="close" title="Close without saving"></button>
       </div>
     </div>
 
-    <div id="props" class="props"></div>
-
-    <main id="stage-wrap" class="stage-wrap">
-      <div id="canvas-holder" class="canvas-holder">
+    <main id="stage">
+      <div id="canvas-holder">
         <canvas id="canvas"></canvas>
         <textarea id="text-input" class="text-input" spellcheck="false" hidden></textarea>
       </div>
     </main>
-
-    <footer class="statusbar">
-      <span id="status-size"></span>
-      <span class="spacer"></span>
-      <span id="status-pos"></span>
-      <div class="zoom">
-        <button id="zoom-out" title="Zoom out">-</button>
-        <button id="zoom-fit" title="Fit / 100%">100%</button>
-        <button id="zoom-in" title="Zoom in">+</button>
-      </div>
-    </footer>
 
     <script type="module" src="./editor.js"></script>
   </body>

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, shell } =
+const { app, BrowserWindow, Menu, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, shell } =
   require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -9,6 +9,8 @@ const history = require('./lib/history.cjs');
 const tasks = require('./lib/tasks.cjs');
 const windows = require('./lib/windows.cjs');
 const flow = require('./lib/flow.cjs');
+const toast = require('./lib/toast.cjs');
+const theme = require('./lib/theme.cjs');
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -18,6 +20,8 @@ if (!app.requestSingleInstanceLock()) {
 app.setAppUserModelId('com.nano.capture');
 // The overlay must be able to sit above everything, including full-screen apps.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+// The confirmation chime has no user gesture behind it.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 let tray = null;
 let quitting = false;
@@ -39,6 +43,8 @@ app.whenReady().then(() => {
   // Build the overlay and read the window list up front so the first capture
   // does not pay for either.
   flow.warmUp();
+  toast.warmUp();
+  theme.watch();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) windows.createMainWindow({ show: true });
@@ -169,7 +175,7 @@ ipcMain.on('region:ready', () => flow.regionReady());
 ipcMain.handle('region:pick-color', (_event, hex) => {
   clipboard.writeText(hex);
   flow.cancelRegion();
-  tasks.notify('Color copied', hex);
+  tasks.notify('Colour copied', hex);
   return hex;
 });
 
@@ -185,6 +191,50 @@ ipcMain.handle('editor:complete', (event, payload = {}) => {
   flow.broadcastHistory();
   senderWindow(event)?.close();
   return result;
+});
+
+// Wraps the editor window tightly around the picture. The aspect ratio is
+// locked (with the dock counted as extra, non-image height) and the maximum
+// size pinned to 100%, so the window can never be dragged out to leave empty
+// space around the image.
+ipcMain.handle('editor:fit-window', (event, size = {}) => {
+  const win = senderWindow(event);
+  if (!win || win.isDestroyed()) return null;
+
+  const imageWidth = Math.max(1, Math.round(size.imageWidth ?? 0));
+  const imageHeight = Math.max(1, Math.round(size.imageHeight ?? 0));
+  const chrome = Math.max(0, Math.round(size.chromeHeight ?? 0));
+  const MIN_WIDTH = 340;
+
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const scale = Math.min(
+    1,
+    (area.width * 0.94) / imageWidth,
+    (area.height * 0.94 - chrome) / imageHeight,
+  );
+
+  const viewWidth = Math.max(1, Math.round(imageWidth * scale));
+  const viewHeight = Math.max(1, Math.round(imageHeight * scale));
+  const width = Math.max(MIN_WIDTH, viewWidth);
+  const height = viewHeight + chrome;
+
+  // Clear the old limits first, or the new size may be clamped by them.
+  win.setMaximumSize(0, 0);
+  win.setMinimumSize(1, 1);
+  win.setAspectRatio(0);
+  win.setContentSize(width, height);
+  win.setMaximumSize(width, height);
+  win.setMinimumSize(Math.min(MIN_WIDTH, width), Math.min(200, height));
+  // Only lock the ratio when the dock is not wider than the picture, otherwise
+  // the lock would fight the minimum width and reintroduce a gap.
+  if (viewWidth >= MIN_WIDTH) win.setAspectRatio(imageWidth / imageHeight, { width: 0, height: chrome });
+  win.center();
+
+  if (!win.isVisible()) {
+    win.show();
+    win.focus();
+  }
+  return { width, height };
 });
 
 ipcMain.handle('editor:copy', (_event, dataURL) => {
@@ -267,6 +317,7 @@ ipcMain.handle('settings:set', (_event, patch) => {
     return { settings: next, failedHotkeys: failed };
   }
   if (patch?.general && 'launchOnStartup' in patch.general) applyLaunchOnStartup();
+  if (patch?.appearance) theme.broadcast();
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send('settings:changed', next);
   return { settings: next, failedHotkeys: [] };
 });
@@ -317,6 +368,11 @@ ipcMain.handle('system:open-printscreen-settings', () => {
   shell.openExternal('ms-settings:easeofaccess-keyboard');
   return true;
 });
+
+ipcMain.on('toast:done', () => toast.hide());
+ipcMain.on('toast:activate', () => toast.activate());
+
+ipcMain.handle('theme:get', () => theme.payload());
 
 ipcMain.handle('app:version', () => app.getVersion());
 ipcMain.handle('app:open-external', (_event, url) => {

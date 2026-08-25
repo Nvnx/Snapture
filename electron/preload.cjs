@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('nano', {
   // Editor results
   editor: {
     complete: (payload) => invoke('editor:complete', payload),
+    fitWindow: (size) => invoke('editor:fit-window', size),
     saveAs: (payload) => invoke('editor:save-as', payload),
     copy: (dataURL) => invoke('editor:copy', dataURL),
     print: (dataURL) => invoke('editor:print', dataURL),
@@ -69,6 +70,18 @@ contextBridge.exposeInMainWorld('nano', {
     chooseFolder: () => invoke('settings:choose-folder'),
     openFolder: () => invoke('settings:open-folder'),
     onChanged: (handler) => on('settings:changed', handler),
+  },
+
+  // Capture confirmation card
+  toast: {
+    onShow: (handler) => on('toast:show', handler),
+    done: () => ipcRenderer.send('toast:done'),
+    activate: () => ipcRenderer.send('toast:activate'),
+  },
+
+  theme: {
+    get: () => invoke('theme:get'),
+    onChanged: (handler) => on('theme:changed', handler),
   },
 
   system: {

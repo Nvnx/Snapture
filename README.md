@@ -56,12 +56,30 @@ underneath them, annotations included. Full undo/redo (`Ctrl+Z` / `Ctrl+Y`),
 Finish with **Copy** (`Ctrl+C`), **Save as** (`Ctrl+Shift+S`), **Print**, or
 **Done** (`Ctrl+S`) which runs the after-capture pipeline.
 
+The window wraps tightly around the picture: everything lives in one floating
+dock centred at the top, and the window opens at the image's own size with its
+aspect ratio locked and its maximum size pinned, so it can never be dragged out
+to leave empty space around the image. The dock wraps onto extra rows rather
+than forcing a narrow capture into a wider window.
+
 **After capture** — every shot is committed the instant it is taken: copied to
 the clipboard, written to disk and added to the library. The editor is not part
 of that path; it opens only when asked for, and closing it never loses a capture.
 Finishing in the editor rewrites that same file and library entry instead of
 piling up duplicates. Files are named with a pattern (`%Y-%M-%D_%h-%m-%s`,
 `%width`, `%height`, `%rn`, `%un`, …).
+
+**Confirmation** — every capture answers back with a small card in the corner
+saying what actually happened ("Copied to clipboard - saved as ….png"), plus a
+short chime. Clicking the card reveals the file in Explorer. Both the card and
+the sound can be turned off in Settings. This is drawn by the app rather than
+handed to Windows: native toasts are silently dropped for apps without an
+installed Start Menu shortcut, so they cannot be relied on.
+
+**Accent colour** — the UI follows the accent colour chosen in Windows
+personalisation and re-reads it when it changes. Very dark or very pale accents
+are nudged into a legible range, and the text drawn on top of them flips between
+light and dark to stay readable. Settings can override it with a fixed colour.
 
 **Library** — the Captures tab keeps every shot with its thumbnail: copy it
 again, reopen it in the editor (edits go straight back into the same file),
@@ -123,13 +141,16 @@ electron/
     flow.cjs         capture orchestration and the after-capture pipeline
     tasks.cjs        filename patterns, saving, clipboard, notifications
     windows.cjs      window factory (main / region overlay / editor)
-    settings.cjs     JSON settings in userData
+    settings.cjs     JSON settings in userData (versioned, migrates on load)
     history.cjs      capture history
+    theme.cjs        Windows accent colour, watched for changes
+    toast.cjs        the confirmation card window
 src/
   main/              dashboard: history grid + settings
   region/            fullscreen region selector
   editor/            annotation editor (scene.js is the shape model + renderer)
-  shared/            theme and inline icons
+  toast/             the capture confirmation card
+  shared/            theme, accent handling and inline icons
 ```
 
 ## Notes

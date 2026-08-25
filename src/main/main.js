@@ -1,4 +1,5 @@
 import { icon } from '../shared/icons.js';
+import { followSystemAccent } from '../shared/accent.js';
 
 const el = (id) => document.getElementById(id);
 const grid = el('grid');
@@ -10,6 +11,7 @@ let settings = null;
 init();
 
 async function init() {
+  followSystemAccent();
   paintChrome();
   wireTabs();
   wireCaptureButtons();
@@ -78,6 +80,17 @@ function paintHotkeyHints() {
   for (const span of document.querySelectorAll('.hk')) {
     span.textContent = settings?.hotkeys?.[span.dataset.hk] ?? '';
   }
+}
+
+async function describeAccent() {
+  const hint = el('a-accent-hint');
+  if (!hint) return;
+  const theme = await window.nano.theme.get();
+  hint.textContent = settings.appearance.useSystemAccent
+    ? theme.systemAccent
+      ? `Following Windows: ${theme.systemAccent}`
+      : 'Windows did not report an accent colour; using the fallback.'
+    : 'Using the colour chosen here.';
 }
 
 // Windows hands out global hotkeys first-come-first-served; a bare PrintScreen
@@ -206,7 +219,8 @@ function renderSettings() {
         ${checkbox('copy-clip', 'Copy image to clipboard straight away', s.afterCapture.copyToClipboard)}
         ${checkbox('save-file', 'Save image to file straight away', s.afterCapture.saveToFile)}
         ${checkbox('open-editor', 'Always open the annotation editor, not just when the edit button is used', s.afterCapture.openEditor)}
-        ${checkbox('notify', 'Show a notification', s.afterCapture.showNotification)}
+        ${checkbox('notify', 'Show a confirmation card', s.afterCapture.showNotification)}
+        ${checkbox('sound', 'Play a sound', s.afterCapture.playSound)}
       </section>
 
       <section class="group">
@@ -219,7 +233,14 @@ function renderSettings() {
         ${field('Dim strength', `
           <input type="range" id="r-dim" min="0" max="0.85" step="0.05" value="${s.region.dimOpacity}" />
           <span class="hint" id="r-dim-value">${Math.round(s.region.dimOpacity * 100)}%</span>`)}
-        ${field('Accent colour', `<input type="color" id="r-accent" value="${s.region.accentColor}" />`)}
+      </section>
+
+      <section class="group">
+        <h3>Appearance</h3>
+        ${checkbox('a-system', 'Use the Windows accent colour', s.appearance.useSystemAccent)}
+        ${field('Accent colour', `
+          <input type="color" id="a-accent" value="${s.appearance.accentColor}" ${s.appearance.useSystemAccent ? 'disabled' : ''} />
+          <span class="hint" id="a-accent-hint"></span>`)}
       </section>
 
       <section class="group">
@@ -295,6 +316,7 @@ function wireSettings() {
   bindCheck('copy-clip', (value) => patch({ afterCapture: { copyToClipboard: value } }));
   bindCheck('save-file', (value) => patch({ afterCapture: { saveToFile: value } }));
   bindCheck('notify', (value) => patch({ afterCapture: { showNotification: value } }));
+  bindCheck('sound', (value) => patch({ afterCapture: { playSound: value } }));
 
   bindCheck('r-magnifier', (value) => patch({ region: { showMagnifier: value } }));
   bindCheck('r-crosshair', (value) => patch({ region: { showCrosshair: value } }));
@@ -305,7 +327,13 @@ function wireSettings() {
     el('r-dim-value').textContent = `${Math.round(event.target.value * 100)}%`;
   };
   el('r-dim').onchange = (event) => patch({ region: { dimOpacity: Number(event.target.value) } });
-  el('r-accent').onchange = (event) => patch({ region: { accentColor: event.target.value } });
+  bindCheck('a-system', async (value) => {
+    await patch({ appearance: { useSystemAccent: value } });
+    el('a-accent').disabled = value;
+    describeAccent();
+  });
+  el('a-accent').onchange = (event) => patch({ appearance: { accentColor: event.target.value } });
+  describeAccent();
 
   bindCheck('g-startup', (value) => patch({ general: { launchOnStartup: value } }));
   bindCheck('g-minimized', (value) => patch({ general: { startMinimized: value } }));

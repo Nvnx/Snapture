@@ -1,0 +1,116 @@
+:root {
+  --accent: #4cc2ff;
+  --accent-ink: #04202e;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+
+.toast-body {
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  user-select: none;
+  cursor: default;
+  padding: 8px;
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 76px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(26, 29, 35, 0.97);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+  color: #e7eaf0;
+  opacity: 0;
+  transform: translateY(10px) scale(0.98);
+  transition: opacity 0.16s ease, transform 0.16s cubic-bezier(0.2, 0.9, 0.3, 1);
+  cursor: pointer;
+  overflow: hidden;
+  position: relative;
+}
+
+.card.in {
+  opacity: 1;
+  transform: none;
+}
+
+/* Accent edge so the card picks up the Windows colour. */
+.card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--accent);
+}
+
+.thumb {
+  width: 68px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0e1013;
+  flex: none;
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.title {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.body {
+  font-size: 11.5px;
+  color: #9aa3b2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tick {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+  display: grid;
+  place-items: center;
+}
+
+.tick svg {
+  width: 14px;
+  height: 14px;
+  stroke: var(--accent-ink);
+}
+
+.card.warn .tick {
+  background: #ff5d55;
+}
+
+.card.warn .tick svg {
+  stroke: #fff;
+}

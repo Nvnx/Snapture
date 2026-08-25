@@ -140,30 +140,35 @@ function hideRegionWindow() {
 function createEditorWindow() {
   const cursor = screen.getCursorScreenPoint();
   const display = screen.getDisplayNearestPoint(cursor);
-  const width = Math.min(1280, Math.round(display.workArea.width * 0.9));
-  const height = Math.min(860, Math.round(display.workArea.height * 0.9));
 
   const win = new BrowserWindow({
-    width,
-    height,
-    minWidth: 720,
-    minHeight: 520,
-    x: display.workArea.x + Math.round((display.workArea.width - width) / 2),
-    y: display.workArea.y + Math.round((display.workArea.height - height) / 2),
+    // Provisional only: the renderer measures the picture and asks to be
+    // resized around it before the window is ever shown.
+    width: Math.min(900, display.workArea.width),
+    height: Math.min(640, display.workArea.height),
     show: false,
     frame: false,
-    backgroundColor: '#16181c',
+    backgroundColor: '#0e1013',
     icon: path.join(__dirname, '..', 'icon.png'),
     webPreferences: baseWebPreferences(),
   });
 
   attachLogging(win, 'editor');
   win.loadURL(pageURL('editor'));
-  win.once('ready-to-show', () => {
-    win.show();
-    win.focus();
+
+  // Safety net: show it anyway if the fit request never arrives.
+  const fallback = setTimeout(() => {
+    if (!win.isDestroyed() && !win.isVisible()) {
+      win.center();
+      win.show();
+      win.focus();
+    }
+  }, 2500);
+
+  win.on('closed', () => {
+    clearTimeout(fallback);
+    refs.editors.delete(win);
   });
-  win.on('closed', () => refs.editors.delete(win));
 
   refs.editors.add(win);
   return win;

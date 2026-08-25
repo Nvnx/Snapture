@@ -1,5 +1,6 @@
 import { icon } from '../shared/icons.js';
 import { bitmapFromTransfer } from '../shared/bitmap.js';
+import { followSystemAccent } from '../shared/accent.js';
 import {
   SHAPES_WITH_ENDS,
   bounds,
@@ -15,7 +16,7 @@ const el = (id) => document.getElementById(id);
 const canvas = el('canvas');
 const ctx = canvas.getContext('2d');
 const holder = el('canvas-holder');
-const stageWrap = el('stage-wrap');
+const stageWrap = el('stage');
 const textInput = el('text-input');
 const propsBar = el('props');
 const toolsBar = el('tools');
@@ -79,6 +80,7 @@ const state = {
   },
 };
 
+let accentColor = '#4cc2ff';
 const history = { past: [], future: [] };
 const scene = document.createElement('canvas');
 const sceneCtx = scene.getContext('2d');
@@ -95,6 +97,10 @@ const invalidate = (dirty = true) => {
 init();
 
 async function init() {
+  followSystemAccent((palette) => {
+    accentColor = palette.accent;
+    invalidate(false);
+  });
   buildTools();
   wireChrome();
   wireCanvas();
@@ -102,7 +108,7 @@ async function init() {
 
   const payload = await window.nano.payload();
   if (!payload) {
-    el('meta').textContent = 'No capture loaded';
+    el('readout-size').textContent = 'No capture loaded';
     return;
   }
   Object.assign(state.style, payload.settings ?? {}, {
@@ -119,9 +125,10 @@ async function init() {
   state.source = await bitmapFromTransfer(payload);
   state.crop = { x: 0, y: 0, w: state.source.width, h: state.source.height };
 
-  fitToWindow();
   renderProps();
   updateHistoryButtons();
+  layout();
+  await fitWindowToImage();
   invalidate();
 }
 
@@ -130,7 +137,7 @@ async function init() {
 function buildTools() {
   toolsBar.innerHTML = TOOLS.map(
     (tool) =>
-      `<button data-tool="${tool.id}" title="${tool.label} (${tool.key.toUpperCase()})">${icon(tool.icon, 17)}</button>`,
+      `<button class="dock-btn" data-tool="${tool.id}" title="${tool.label} (${tool.key.toUpperCase()})">${icon(tool.icon, 16)}</button>`,
   ).join('');
   toolsBar.addEventListener('click', (event) => {
     const id = event.target.closest('button')?.dataset.tool;
@@ -147,18 +154,16 @@ function syncToolButtons() {
 }
 
 function wireChrome() {
-  el('win-min').innerHTML = icon('minimize', 14);
-  el('win-max').innerHTML = icon('maximize', 13);
-  el('win-close').innerHTML = icon('close', 14);
-  el('undo').innerHTML = icon('undo', 16);
-  el('redo').innerHTML = icon('redo', 16);
-  el('act-copy').innerHTML = `${icon('copy', 15)}<span>Copy</span>`;
-  el('act-saveas').innerHTML = `${icon('save', 15)}<span>Save as</span>`;
+  el('win-min').innerHTML = icon('minimize', 13);
+  el('win-close').innerHTML = icon('close', 13);
+  el('undo').innerHTML = icon('undo', 15);
+  el('redo').innerHTML = icon('redo', 15);
+  el('act-copy').innerHTML = icon('copy', 15);
+  el('act-saveas').innerHTML = icon('save', 15);
   el('act-print').innerHTML = icon('print', 15);
   el('act-done').innerHTML = `${icon('check', 15)}<span>Done</span>`;
 
   el('win-min').onclick = () => window.nano.window.minimize();
-  el('win-max').onclick = () => window.nano.window.maximize();
   el('win-close').onclick = () => window.close();
   el('undo').onclick = undo;
   el('redo').onclick = redo;
@@ -167,12 +172,11 @@ function wireChrome() {
   el('act-print').onclick = () => window.nano.editor.print(exportDataURL());
   el('act-done').onclick = finish;
 
-  el('zoom-in').onclick = () => setZoom(state.zoom * 1.25);
-  el('zoom-out').onclick = () => setZoom(state.zoom / 1.25);
-  el('zoom-fit').onclick = () => (state.fitted ? setZoom(1) : fitToWindow());
-
   window.addEventListener('resize', () => {
     if (state.fitted) fitToWindow();
+    // Resizing may have re-wrapped the dock; if its height moved, the window
+    // needs fitting again around the new chrome.
+    if (state.source && Math.abs(chromeHeight() - reportedChrome) > 1) fitWindowToImage(false);
   });
 }
 
@@ -184,13 +188,43 @@ function viewScale() {
 
 function fitToWindow() {
   if (!state.source) return;
-  const pad = 44;
-  const availableW = stageWrap.clientWidth - pad;
-  const availableH = stageWrap.clientHeight - pad;
+  const availableW = stageWrap.clientWidth;
+  const availableH = stageWrap.clientHeight;
   const ratio = Math.min(availableW / (state.crop.w / dpr), availableH / (state.crop.h / dpr), 1);
   state.zoom = Math.max(0.05, ratio);
   state.fitted = true;
   layout();
+}
+
+// Asks the main process to wrap the window tightly around the picture: the
+// image at 100% plus the dock, with the aspect ratio locked so it can never be
+// dragged out to leave empty space around the image.
+//
+// The dock wraps in narrow windows, so its height depends on the width we are
+// about to ask for. Measure, resize, then re-measure until it settles.
+let reportedChrome = -1;
+let fitPasses = 0;
+
+function chromeHeight() {
+  return Math.ceil(el('dockbar').getBoundingClientRect().height);
+}
+
+async function fitWindowToImage(reset = true) {
+  if (!state.source) return;
+  if (reset) fitPasses = 0;
+  if (fitPasses > 4) return;
+  fitPasses += 1;
+
+  const chrome = chromeHeight();
+  reportedChrome = chrome;
+  const applied = await window.nano.editor.fitWindow({
+    imageWidth: Math.round(state.crop.w / dpr),
+    imageHeight: Math.round(state.crop.h / dpr),
+    chromeHeight: chrome,
+  });
+  if (!applied) return;
+  state.fitted = true;
+  fitToWindow();
 }
 
 function setZoom(zoom) {
@@ -209,9 +243,7 @@ function layout() {
   canvas.style.height = `${cssH}px`;
   canvas.width = Math.round(cssW * dpr);
   canvas.height = Math.round(cssH * dpr);
-  el('zoom-fit').textContent = `${Math.round(state.zoom * 100)}%`;
-  el('status-size').textContent = `${state.crop.w} x ${state.crop.h} px`;
-  el('meta').textContent = state.meta.title ? String(state.meta.title).slice(0, 60) : '';
+  el('readout-size').textContent = `${state.crop.w} x ${state.crop.h} - ${Math.round(state.zoom * 100)}%`;
   positionTextInput();
   invalidate(false);
 }
@@ -270,13 +302,13 @@ function paint() {
 function drawSelection(obj, unit) {
   const b = bounds(obj);
   ctx.save();
-  ctx.strokeStyle = '#4cc2ff';
+  ctx.strokeStyle = accentColor;
   ctx.lineWidth = unit;
   ctx.setLineDash([4 * unit, 3 * unit]);
   ctx.strokeRect(b.x - 2 * unit, b.y - 2 * unit, b.w + 4 * unit, b.h + 4 * unit);
   ctx.setLineDash([]);
   for (const point of handlePoints(obj)) {
-    ctx.fillStyle = '#4cc2ff';
+    ctx.fillStyle = accentColor;
     ctx.strokeStyle = '#0b0d10';
     ctx.beginPath();
     ctx.rect(point.x - 4 * unit, point.y - 4 * unit, 8 * unit, 8 * unit);
@@ -294,7 +326,7 @@ function drawCropOverlay(rect, unit) {
   ctx.rect(0, 0, state.crop.w, state.crop.h);
   ctx.rect(n.x, n.y, n.w, n.h);
   ctx.fill('evenodd');
-  ctx.strokeStyle = '#4cc2ff';
+  ctx.strokeStyle = accentColor;
   ctx.lineWidth = unit;
   ctx.strokeRect(n.x, n.y, n.w, n.h);
   ctx.restore();
@@ -422,15 +454,15 @@ function renderProps() {
     `<label class="prop toggle"><input type="checkbox" data-key="${key}" ${style[key] ? 'checked' : ''} />${label}</label>`;
 
   if (tool === 'select' && !state.selected) {
-    parts.push('<div class="prop"><label>Click a shape to edit it, or pick a tool above.</label></div>');
+    parts.push('<div class="prop note">Pick a tool, or click a shape to edit it</div>');
   } else if (tool === 'blur' || tool === 'pixelate') {
     parts.push(slider(tool === 'blur' ? 'Strength' : 'Block size', 'amount', 2, 60, 1, 'px'));
   } else if (tool === 'spotlight') {
     parts.push(slider('Dim', 'amount', 0.1, 0.95, 0.05));
     parts.push(slider('Corner', 'radius', 0, 60, 1, 'px'));
   } else if (tool === 'crop') {
-    parts.push('<div class="prop"><label>Drag a region, then press Enter to crop.</label></div>');
-    if (state.drag?.cropRect) parts.push('<button class="btn primary" data-act="apply-crop">Apply crop</button>');
+    parts.push('<div class="prop note">Drag a region, then press Enter</div>');
+    if (state.drag?.cropRect) parts.push('<div class="prop"><button class="mini" data-act="apply-crop">Apply crop</button></div>');
   } else if (tool === 'text') {
     parts.push(colorRow('Text', 'stroke', false));
     parts.push(colorRow('Box', 'fill', true));
@@ -457,9 +489,8 @@ function renderProps() {
   }
 
   if (state.selected) {
-    parts.push('<span class="spacer" style="flex:1"></span>');
-    parts.push(`<button class="btn ghost" data-act="duplicate">Duplicate</button>`);
-    parts.push(`<button class="btn danger" data-act="delete">${icon('trash', 14)}Delete</button>`);
+    parts.push(`<div class="prop"><button class="mini" data-act="duplicate">Duplicate</button>
+      <button class="mini danger" data-act="delete">${icon('trash', 13)}Delete</button></div>`);
   }
 
   propsBar.innerHTML = parts.join('');
@@ -517,7 +548,7 @@ function wireCanvas() {
   canvas.addEventListener('dblclick', onDoubleClick);
   canvas.addEventListener('mousemove', (event) => {
     const pt = toImage(event);
-    el('status-pos').textContent = `${Math.round(pt.x)}, ${Math.round(pt.y)}`;
+    el('readout-pos').textContent = `${Math.round(pt.x)}, ${Math.round(pt.y)}`;
   });
   stageWrap.addEventListener(
     'wheel',
@@ -822,6 +853,7 @@ function applyCrop() {
   state.selected = null;
   setTool('select');
   layout();
+  fitWindowToImage();
   invalidate();
 }
 

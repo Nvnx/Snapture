@@ -4,6 +4,7 @@ const winapi = require('./winapi.cjs');
 const settings = require('./settings.cjs');
 const tasks = require('./tasks.cjs');
 const windows = require('./windows.cjs');
+const theme = require('./theme.cjs');
 
 // Editor payloads are handed over on request instead of through the URL,
 // because a screenshot is far too large for one.
@@ -78,7 +79,8 @@ async function startRegionCapture() {
         ...capture.toTransfer(d.image),
       })),
       windows: known,
-      settings: cfg.region,
+      // The overlay draws with the same accent as the rest of the app.
+      settings: { ...cfg.region, accentColor: theme.accent() },
       cursor: screen.getCursorScreenPoint(),
       virtualBounds: capture.virtualBounds(),
     });

@@ -4,7 +4,7 @@ const path = require('node:path');
 
 const FILE = () => path.join(app.getPath('userData'), 'settings.json');
 
-const SETTINGS_VERSION = 3;
+const SETTINGS_VERSION = 4;
 
 const DEFAULTS = {
   version: SETTINGS_VERSION,
@@ -23,7 +23,13 @@ const DEFAULTS = {
     copyToClipboard: true,
     saveToFile: true,
     showNotification: true,
-    playSound: false,
+    playSound: true,
+  },
+
+  // Accent colour follows the one chosen in Windows unless overridden.
+  appearance: {
+    useSystemAccent: true,
+    accentColor: '#4cc2ff',
   },
 
   // Region selector behaviour.
@@ -95,6 +101,11 @@ function migrate(loaded, fileVersion) {
   // v3: the editor is opened on demand from the overlay, not on every capture.
   if (fileVersion < 3) {
     next.afterCapture = { ...next.afterCapture, openEditor: false };
+  }
+  // v4: captures confirm themselves with a toast and a sound.
+  if (fileVersion < 4) {
+    next.afterCapture = { ...next.afterCapture, showNotification: true, playSound: true };
+    next.appearance = structuredClone(DEFAULTS.appearance);
   }
   return next;
 }

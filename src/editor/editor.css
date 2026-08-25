@@ -4,107 +4,152 @@
   display: flex;
   flex-direction: column;
   height: 100vh;
+  background: #0e1013;
 }
 
-.titlebar .meta {
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--text-faint);
+/* ------------------------------------------------------------------ dock */
+
+#dockbar {
+  flex: none;
+  position: relative;
+  display: flex;
+  justify-content: center;
+  padding: 9px 56px 7px;
+  -webkit-app-region: drag;
+}
+
+.dock {
   -webkit-app-region: no-drag;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  background: rgba(29, 32, 38, 0.96);
+  border: 1px solid #2f343c;
+  border-radius: 11px;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  overflow: hidden;
 }
 
-/* ------------------------------------------------------------ toolstrip */
-
-.toolstrip {
+/* Wrapping keeps the dock inside narrow windows instead of forcing the
+   window - and therefore the image - to be wider than it needs to be. */
+.dock-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  background: var(--bg-raised);
-  border-bottom: 1px solid var(--line-soft);
-  flex: none;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 5px 7px;
 }
 
-.tools {
+.dock-row.secondary {
+  border-top: 1px solid #262a31;
+  background: rgba(0, 0, 0, 0.16);
+  gap: 12px;
+  padding: 4px 10px;
+  min-height: 34px;
+}
+
+.group {
   display: flex;
+  align-items: center;
   gap: 2px;
-  background: var(--bg-sunken);
-  border: 1px solid var(--line-soft);
-  border-radius: 7px;
-  padding: 3px;
 }
 
-.tools button {
-  width: 32px;
-  height: 30px;
+.sep {
+  width: 1px;
+  align-self: stretch;
+  margin: 2px 4px;
+  background: #343a43;
+}
+
+.dock-btn {
+  width: 30px;
+  height: 28px;
   display: grid;
   place-items: center;
-  border-radius: 5px;
+  border-radius: 6px;
   color: var(--text-dim);
-  position: relative;
+  transition: background 0.12s ease, color 0.12s ease;
 }
 
-.tools button:hover {
-  background: #2a2e36;
+.dock-btn:hover:not(:disabled) {
+  background: #333943;
   color: var(--text);
 }
 
-.tools button.active {
+.dock-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.dock-btn.active {
   background: var(--accent);
   color: var(--accent-ink);
 }
 
-.icon-btn {
-  width: 32px;
-  height: 30px;
+.dock-btn.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  width: auto;
+  padding: 0 11px;
+  gap: 6px;
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dock-btn.primary:hover {
+  filter: brightness(1.08);
+}
+
+/* --------------------------------------------------------- window buttons */
+
+#winctl {
+  position: absolute;
+  top: 9px;
+  right: 8px;
+  display: flex;
+  gap: 2px;
+  -webkit-app-region: no-drag;
+}
+
+#winctl button {
+  width: 22px;
+  height: 22px;
   display: grid;
   place-items: center;
   border-radius: 5px;
-  color: var(--text-dim);
+  color: #5d6672;
+  transition: background 0.12s ease, color 0.12s ease;
 }
 
-.icon-btn:hover:not(:disabled) {
+#winctl button:hover {
   background: #2a2e36;
   color: var(--text);
 }
 
-.icon-btn:disabled {
-  opacity: 0.32;
-  cursor: default;
+#winctl button.close:hover {
+  background: #c42b1c;
+  color: #fff;
 }
 
-.divider {
-  width: 1px;
-  height: 22px;
-  background: var(--line);
-}
-
-.history-actions,
-.finish-actions {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-
-/* ------------------------------------------------------- property strip */
+/* ------------------------------------------------------------ properties */
 
 .props {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 8px 12px;
-  min-height: 44px;
-  background: var(--bg);
-  border-bottom: 1px solid var(--line-soft);
-  flex: none;
+  justify-content: center;
   flex-wrap: wrap;
+  gap: 12px;
+  flex: 1;
 }
 
 .prop {
   display: flex;
   align-items: center;
-  gap: 7px;
-  font-size: 12px;
+  gap: 6px;
+  font-size: 11.5px;
   color: var(--text-dim);
 }
 
@@ -112,18 +157,26 @@
   color: var(--text-faint);
 }
 
+.prop.note {
+  color: var(--text-faint);
+}
+
 .swatches {
   display: flex;
-  gap: 4px;
+  gap: 3px;
   align-items: center;
 }
 
 .swatch {
-  width: 18px;
-  height: 18px;
+  width: 15px;
+  height: 15px;
   border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   cursor: pointer;
+}
+
+.swatch:hover {
+  transform: scale(1.12);
 }
 
 .swatch.active {
@@ -138,8 +191,8 @@
 }
 
 input[type='color'] {
-  width: 26px;
-  height: 22px;
+  width: 22px;
+  height: 19px;
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -148,54 +201,80 @@ input[type='color'] {
 }
 
 .prop input[type='range'] {
-  width: 96px;
+  width: 82px;
 }
 
 .prop .value {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text);
-  min-width: 30px;
+  min-width: 26px;
   text-align: right;
 }
 
 .toggle {
+  cursor: pointer;
+}
+
+.prop .mini {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  background: #2b3038;
+  color: var(--text-dim);
+  font-size: 11.5px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  cursor: pointer;
+  gap: 5px;
+}
+
+.prop .mini:hover {
+  background: #353b45;
+  color: var(--text);
+}
+
+.prop .mini.danger:hover {
+  background: #3a1f1e;
+  color: var(--danger);
+}
+
+.prop .mini svg {
+  width: 13px;
+  height: 13px;
+}
+
+.readout {
+  display: flex;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--text-faint);
+  white-space: nowrap;
+  flex: none;
 }
 
 /* ------------------------------------------------------------ canvas area */
 
-.stage-wrap {
+#stage {
   flex: 1;
+  min-height: 0;
   overflow: auto;
   display: grid;
   place-items: center;
-  padding: 22px;
-  background:
-    repeating-conic-gradient(#1a1d22 0% 25%, #15171b 0% 50%) 50% / 20px 20px;
 }
 
-.canvas-holder {
+#canvas-holder {
   position: relative;
   line-height: 0;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.55);
 }
 
 #canvas {
   display: block;
   cursor: crosshair;
-  image-rendering: auto;
 }
 
 #canvas.tool-select {
   cursor: default;
-}
-
-#canvas.grabbing {
-  cursor: grabbing;
 }
 
 .text-input {
@@ -212,45 +291,4 @@ input[type='color'] {
   white-space: pre;
   line-height: 1.25;
   user-select: text;
-}
-
-/* ------------------------------------------------------------- statusbar */
-
-.statusbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 12px;
-  height: 28px;
-  background: var(--bg-raised);
-  border-top: 1px solid var(--line-soft);
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--text-faint);
-  flex: none;
-}
-
-.statusbar .spacer {
-  flex: 1;
-}
-
-.zoom {
-  display: flex;
-  gap: 2px;
-  align-items: center;
-}
-
-.zoom button {
-  min-width: 24px;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: 4px;
-  color: var(--text-dim);
-  font-family: var(--mono);
-  font-size: 11px;
-}
-
-.zoom button:hover {
-  background: #2a2e36;
-  color: var(--text);
 }

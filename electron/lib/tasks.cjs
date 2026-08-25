@@ -1,8 +1,9 @@
-const { app, clipboard, nativeImage, Notification, shell } = require('electron');
+const { app, clipboard, nativeImage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const settings = require('./settings.cjs');
 const history = require('./history.cjs');
+const toast = require('./toast.cjs');
 
 const pad = (n, len = 2) => String(n).padStart(len, '0');
 
@@ -70,11 +71,20 @@ function copyImage(image) {
   clipboard.writeImage(image);
 }
 
-function notify(title, body, filePath) {
-  if (!Notification.isSupported()) return;
-  const n = new Notification({ title, body, silent: !settings.load().afterCapture.playSound });
-  if (filePath) n.on('click', () => shell.showItemInFolder(filePath));
-  n.show();
+function notify(title, body, options = {}) {
+  toast.show({ title, body, ...options });
+}
+
+// Says exactly what was done with the capture, so the confirmation reflects
+// the actions that actually ran rather than a generic "captured".
+function describe(cfg, filePath, size) {
+  const dimensions = `${size.width} x ${size.height}`;
+  if (cfg.copyToClipboard && filePath) {
+    return { title: 'Copied to clipboard', body: `Saved as ${path.basename(filePath)}` };
+  }
+  if (cfg.copyToClipboard) return { title: 'Copied to clipboard', body: dimensions };
+  if (filePath) return { title: 'Saved', body: path.basename(filePath) };
+  return { title: 'Captured', body: dimensions };
 }
 
 const toImage = (src) => (typeof src === 'string' ? imageFromDataURL(src) : src);
@@ -100,7 +110,7 @@ function completeCapture(source, meta = {}) {
       result.bytes = saved.bytes;
     } catch (err) {
       console.error('[tasks] save failed', err);
-      notify('NanoCapture', `Could not save capture: ${err.message}`);
+      notify('Could not save capture', err.message, { tone: 'warn' });
     }
   }
 
@@ -112,13 +122,8 @@ function completeCapture(source, meta = {}) {
     thumbnail: thumbnail(image, size),
   });
 
-  if (cfg.afterCapture.showNotification) {
-    notify(
-      'Capture complete',
-      result.filePath ? path.basename(result.filePath) : `${result.width} x ${result.height} copied to clipboard`,
-      result.filePath,
-    );
-  }
+  const said = describe(cfg.afterCapture, result.filePath, size);
+  notify(said.title, said.body, { filePath: result.filePath, thumbnail: entry.thumbnail });
 
   return { ...result, entry };
 }
@@ -169,6 +174,12 @@ function updateCapture(entryId, source, meta = {}) {
         source: meta.source ?? 'edit',
         thumbnail: thumbnail(image, size),
       });
+
+  notify(
+    cfg.afterCapture.copyToClipboard ? 'Copied to clipboard' : 'Saved',
+    filePath ? path.basename(filePath) : `${size.width} x ${size.height}`,
+    { filePath, thumbnail: updated?.thumbnail },
+  );
 
   return { filePath, width: size.width, height: size.height, entry: updated };
 }

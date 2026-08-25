@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:" />
+    <title>NanoCapture</title>
+    <link rel="stylesheet" href="./toast.css" />
+  </head>
+  <body class="toast-body">
+    <div id="card" class="card" hidden>
+      <img id="thumb" class="thumb" alt="" hidden />
+      <div class="text">
+        <span id="title" class="title"></span>
+        <span id="body" class="body"></span>
+      </div>
+      <div id="tick" class="tick"></div>
+    </div>
+    <script type="module" src="./toast.js"></script>
+  </body>
+</html>

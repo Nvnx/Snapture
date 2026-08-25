@@ -21,6 +21,7 @@ export default defineConfig({
         main: entry('./src/main/index.html'),
         region: entry('./src/region/index.html'),
         editor: entry('./src/editor/index.html'),
+        toast: entry('./src/toast/index.html'),
       },
     },
   },
