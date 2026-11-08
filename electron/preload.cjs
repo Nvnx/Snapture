@@ -7,7 +7,54 @@ const on = (channel, handler) => {
   return () => ipcRenderer.removeListener(channel, listener);
 };
 
-contextBridge.exposeInMainWorld('nano', {
+// The region overlay runs a capture helper of its own, so that a monitor's
+// pixels go from the helper into the canvas they are shown on and nowhere else:
+// see lib/grab-client.cjs. It is started when the main process says where the
+// helper is, which only the overlay is ever told.
+let grabber = null;
+ipcRenderer.on('region:prime', (_event, payload) => {
+  if (grabber || !payload?.helper) return;
+  try {
+    grabber = require('./lib/grab-client.cjs').connect(payload.helper);
+  } catch (err) {
+    console.error('[preload] capture helper unavailable', err?.message ?? err);
+  }
+});
+
+async function freeze(canvas, rect) {
+  if (!grabber) return false;
+  // Still starting: wait for it, which takes a fraction of the time that
+  // opening a capture stream in its place would.
+  if (!grabber.ready()) await grabber.started;
+  const shot = await grabber.grab(rect, 'rgba');
+  if (!shot) return false;
+  const { bitmap, width, height } = shot;
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  const pixels = new Uint8ClampedArray(bitmap.buffer, bitmap.byteOffset, width * height * 4);
+  canvas.getContext('2d').putImageData(new ImageData(pixels, width, height), 0, 0);
+  return true;
+}
+
+// The picture of one monitor the main process took the moment the hotkey went
+// down, put into `canvas` in place of the overlay's own. Used when the overlay's
+// own freeze came too late to trust: see grabOne in the overlay.
+async function takeKeypressFrame(canvas, displayId, takenAt) {
+  const shot = await ipcRenderer.invoke('region:keypress-frame', displayId, takenAt);
+  if (!shot?.bitmap) return false;
+  const { bitmap, width, height } = shot;
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  const pixels = new Uint8ClampedArray(bitmap.buffer, bitmap.byteOffset, width * height * 4);
+  canvas.getContext('2d').putImageData(new ImageData(pixels, width, height), 0, 0);
+  return true;
+}
+
+contextBridge.exposeInMainWorld('snapture', {
   // Window chrome
   window: {
     minimize: () => ipcRenderer.send('win:minimize'),
@@ -27,13 +74,29 @@ contextBridge.exposeInMainWorld('nano', {
     fullscreen: () => invoke('capture:fullscreen'),
     activeWindow: () => invoke('capture:active-window'),
     lastRegion: () => invoke('capture:last-region'),
+    record: () => invoke('capture:record'),
+    scrolling: () => invoke('capture:scroll'),
+    delayed: (kind) => invoke('capture:delayed', kind),
   },
 
   // Region overlay
   region: {
     onBegin: (handler) => on('region:begin', handler),
+    onPrime: (handler) => on('region:prime', handler),
     onWindows: (handler) => on('region:windows', handler),
-    ready: () => ipcRenderer.send('region:ready'),
+    // Paints a rectangle of the desktop, given in real pixels, into `canvas`,
+    // and says whether it could. See freeze below.
+    freeze: (canvas, rect) => freeze(canvas, rect),
+    canFreeze: () => !!grabber?.ready(),
+    // A capture that needs no selection: one monitor's frame, straight back.
+    onGrab: (handler) => on('region:grab', handler),
+    grabbed: (payload) => ipcRenderer.send('region:grabbed', payload),
+    ready: (info) => ipcRenderer.send('region:ready', info ?? {}),
+    takeKeypressFrame: (canvas, displayId, takenAt) => takeKeypressFrame(canvas, displayId, takenAt),
+    freezing: () => ipcRenderer.send('region:freezing'),
+    releaseKeypressFrames: () => ipcRenderer.send('region:keypress-release'),
+    // Drops the overlay before the pixels are encoded and sent.
+    dismiss: () => ipcRenderer.send('region:dismiss'),
     confirm: (payload) => invoke('region:confirm', payload),
     cancel: () => ipcRenderer.send('region:cancel'),
     pickColor: (hex) => invoke('region:pick-color', hex),
@@ -46,6 +109,10 @@ contextBridge.exposeInMainWorld('nano', {
     saveAs: (payload) => invoke('editor:save-as', payload),
     copy: (dataURL) => invoke('editor:copy', dataURL),
     print: (dataURL) => invoke('editor:print', dataURL),
+    // Where the secrets are in this picture: [{ x, y, width, height, kind }].
+    findSensitive: (dataURL) => invoke('editor:find-sensitive', dataURL),
+    pin: (dataURL) => invoke('editor:pin', dataURL),
+    saveFrame: (frame) => invoke('editor:save-frame', frame),
     cancel: () => ipcRenderer.send('win:close'),
   },
 
@@ -53,12 +120,21 @@ contextBridge.exposeInMainWorld('nano', {
   history: {
     list: () => invoke('history:list'),
     remove: (id, deleteFile) => invoke('history:remove', id, deleteFile),
-    clear: () => invoke('history:clear'),
+    removeMany: (ids) => invoke('history:remove-many', ids),
+    pin: (ids, pinned) => invoke('history:pin', ids, pinned),
+    drag: (ids) => ipcRenderer.send('history:drag', ids),
+    // Puts up a capture's right-click menu; resolves with what was picked.
+    menu: (id) => invoke('history:menu', id),
     open: (id) => invoke('history:open', id),
     reveal: (id) => invoke('history:reveal', id),
     copy: (id) => invoke('history:copy', id),
     edit: (id) => invoke('history:edit', id),
+    pinToScreen: (id) => invoke('history:float', id),
+    upload: (id) => invoke('history:upload', id),
+    copyLink: (id) => invoke('history:copy-link', id),
     onChanged: (handler) => on('history:changed', handler),
+    // More captures have had their text read; nothing else about them changed.
+    onIndexed: (handler) => on('history:indexed', handler),
   },
 
   // Settings
@@ -72,11 +148,49 @@ contextBridge.exposeInMainWorld('nano', {
     onChanged: (handler) => on('settings:changed', handler),
   },
 
+  // A floating capture: see lib/pin.cjs
+  pin: {
+    payload: () => invoke('pin:payload'),
+    moveTo: (point) => ipcRenderer.send('pin:move', point),
+    zoom: (options) => invoke('pin:zoom', options),
+    fade: (step) => invoke('pin:fade', step),
+    copy: () => invoke('pin:copy'),
+    saveAs: () => invoke('pin:save-as'),
+    edit: () => ipcRenderer.send('pin:edit'),
+    menu: () => ipcRenderer.send('pin:menu'),
+    close: () => ipcRenderer.send('pin:close'),
+  },
+
+  // The recording control bar, which is also the recorder: see lib/recorder.cjs
+  recorder: {
+    onStart: (handler) => on('recorder:start', handler),
+    onStop: (handler) => on('recorder:stop', handler),
+    ready: (info) => ipcRenderer.send('recorder:ready', info),
+    frame: (data, t) => ipcRenderer.send('recorder:frame', data, t),
+    finish: (result) => ipcRenderer.send('recorder:finish', result),
+    failed: (message) => ipcRenderer.send('recorder:failed', message),
+    cancel: () => ipcRenderer.send('recorder:cancel'),
+  },
+
+  upload: {
+    destinations: () => invoke('upload:destinations'),
+    importFiles: () => invoke('upload:import'),
+    remove: (id) => invoke('upload:remove', id),
+  },
+
   // Capture confirmation card
   toast: {
     onShow: (handler) => on('toast:show', handler),
     done: () => ipcRenderer.send('toast:done'),
     activate: () => ipcRenderer.send('toast:activate'),
+    edit: () => ipcRenderer.send('toast:edit'),
+    drag: () => ipcRenderer.send('toast:drag'),
+  },
+
+  // The hidden page that encodes and decodes WebP: see lib/codec.cjs
+  codec: {
+    onJob: (handler) => on('codec:job', handler),
+    done: (payload) => ipcRenderer.send('codec:done', payload),
   },
 
   theme: {

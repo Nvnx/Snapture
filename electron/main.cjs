@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, shell } =
+const { app, BrowserWindow, Menu, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, screen, shell } =
   require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -11,13 +11,20 @@ const windows = require('./lib/windows.cjs');
 const flow = require('./lib/flow.cjs');
 const toast = require('./lib/toast.cjs');
 const theme = require('./lib/theme.cjs');
+const grabber = require('./lib/grabber.cjs');
+const codec = require('./lib/codec.cjs');
+const indexer = require('./lib/indexer.cjs');
+const pin = require('./lib/pin.cjs');
+const recorder = require('./lib/recorder.cjs');
+const redact = require('./lib/redact.cjs');
+const uploader = require('./lib/uploader.cjs');
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
   process.exit(0);
 }
 
-app.setAppUserModelId('com.nano.capture');
+app.setAppUserModelId('com.snapture.app');
 // The overlay must be able to sit above everything, including full-screen apps.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 // The confirmation chime has no user gesture behind it.
@@ -28,26 +35,40 @@ let quitting = false;
 let failedHotkeys = [];
 
 app.on('second-instance', () => {
-  windows.createMainWindow({ show: true });
+  openMainWindow();
 });
 
+// Started at login (the login item passes --minimized) or asked to stay out of
+// the way: no window is built at all. A hidden one is still a whole renderer
+// process, around 80MB, kept for a window that on most days is never opened.
+const startsInTray = () => process.argv.includes('--minimized') || settings.load().general.startMinimized === true;
+
 app.whenReady().then(() => {
+  adoptLegacyUserData();
   settings.load();
   createTray();
   registerHotkeys();
   applyLaunchOnStartup();
 
-  const win = windows.createMainWindow({ show: !settings.load().general.startMinimized });
-  wireWindowEvents(win);
+  if (!startsInTray()) openMainWindow();
 
   // Build the overlay and read the window list up front so the first capture
-  // does not pay for either.
-  flow.warmUp();
-  toast.warmUp();
+  // does not pay for either. The confirmation card is not built here: it is
+  // warmed when a capture starts and let go again once things go quiet.
+  flow.warmUp({ userPresent: !startsInTray() });
   theme.watch();
 
+  // A hotkey Windows refused is usually fixed in Windows Settings, and the user
+  // comes straight back here afterwards. Try again then, rather than leaving
+  // the key dead until the app is restarted.
+  app.on('browser-window-focus', () => {
+    if (!failedHotkeys.length) return;
+    registerHotkeys();
+    refreshTrayMenu();
+  });
+
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) windows.createMainWindow({ show: true });
+    if (BrowserWindow.getAllWindows().length === 0) openMainWindow();
   });
 });
 
@@ -55,40 +76,143 @@ app.whenReady().then(() => {
 // Subscribing to this event is what suppresses Electron's default quit.
 app.on('window-all-closed', () => {});
 
-app.on('before-quit', () => {
+app.on('before-quit', (event) => {
   quitting = true;
+  // A capture taken a moment ago may still be on its way to disk.
+  if (tasks.hasPendingWrites()) {
+    event.preventDefault();
+    tasks.flush().then(() => app.quit());
+  }
 });
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
+  grabber.stop();
 });
+
+// Renaming the app moved userData from %APPDATA%\nanocapture to
+// %APPDATA%\snapture, which would otherwise orphan the existing settings and
+// capture history. Copy them across once, leaving the originals as a backup.
+function adoptLegacyUserData() {
+  try {
+    const current = app.getPath('userData');
+    const legacy = path.join(path.dirname(current), 'nanocapture');
+    if (path.resolve(legacy).toLowerCase() === path.resolve(current).toLowerCase()) return;
+    if (!fs.existsSync(legacy)) return;
+
+    for (const file of ['settings.json', 'history.json']) {
+      const from = path.join(legacy, file);
+      const to = path.join(current, file);
+      if (!fs.existsSync(from) || fs.existsSync(to)) continue;
+      fs.mkdirSync(current, { recursive: true });
+      fs.copyFileSync(from, to);
+      console.log(`[migrate] carried ${file} over from the previous app name`);
+    }
+  } catch (err) {
+    console.error('[migrate] could not adopt previous user data', err);
+  }
+}
 
 /* ------------------------------------------------------------------ tray */
 
-function trayIcon() {
-  const file = path.join(__dirname, 'icon.png');
-  const image = nativeImage.createFromPath(file);
-  return image.isEmpty() ? nativeImage.createEmpty() : image.resize({ width: 16, height: 16 });
+// The tray lives on the taskbar, which follows SystemUsesLightTheme. That is a
+// different setting from the app theme nativeTheme reports, so read it directly
+// and fall back to the app theme if the value is missing.
+//
+// Asked for without blocking: the tray goes up at once on the app theme's
+// answer and is corrected a moment later if the taskbar disagrees. Waiting on
+// reg.exe here held up the whole of startup.
+function taskbarIsDark() {
+  const fallback = nativeTheme.shouldUseDarkColors;
+  if (process.platform !== 'win32') return Promise.resolve(fallback);
+  return new Promise((resolve) => {
+    execFile(
+      'reg.exe',
+      [
+        'query',
+        String.raw`HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize`,
+        '/v',
+        'SystemUsesLightTheme',
+      ],
+      { windowsHide: true, encoding: 'utf8', timeout: 2000 },
+      (err, stdout) => {
+        // Value absent on some builds; fall back to the app theme.
+        const match = err ? null : /0x([0-9a-f]+)/i.exec(stdout);
+        resolve(match ? parseInt(match[1], 16) === 0 : fallback);
+      },
+    );
+  });
+}
+
+// Pre-rendered at the exact tray sizes rather than downscaled on the fly, so
+// the aperture stays crisp at 16px.
+function trayIcon(dark) {
+  const scale = screen.getPrimaryDisplay().scaleFactor || 1;
+  const size = scale >= 2 ? 32 : scale > 1 ? 24 : 16;
+  const variant = dark ? 'tray-on-dark' : 'tray-on-light';
+  const image = nativeImage.createFromPath(path.join(__dirname, `${variant}-${size}.png`));
+  return image.isEmpty() ? nativeImage.createEmpty() : image;
+}
+
+let trayIsDark = null;
+
+async function refreshTrayIcon() {
+  const dark = await taskbarIsDark();
+  if (dark === trayIsDark || !tray || tray.isDestroyed()) return;
+  trayIsDark = dark;
+  tray.setImage(trayIcon(dark));
 }
 
 function createTray() {
-  tray = new Tray(trayIcon());
-  tray.setToolTip('NanoCapture');
+  trayIsDark = nativeTheme.shouldUseDarkColors;
+  tray = new Tray(trayIcon(trayIsDark));
+  tray.setToolTip('Snapture');
+  refreshTrayIcon();
+  // Follow the user switching Windows between light and dark.
+  nativeTheme.on('updated', refreshTrayIcon);
   refreshTrayMenu();
-  tray.on('click', () => windows.createMainWindow({ show: true }));
+  // While recording, a click on the tray is the quickest way to stop.
+  tray.on('click', () => (recorder.active() ? recorder.stop() : openMainWindow()));
+}
+
+// The tray says when a recording is running, and its menu leads with Stop.
+function trayRecording(on) {
+  if (!tray || tray.isDestroyed()) return;
+  tray.setToolTip(on ? 'Snapture - recording (click to stop)' : 'Snapture');
+  refreshTrayMenu();
 }
 
 function refreshTrayMenu() {
   if (!tray) return;
-  const keys = settings.load().hotkeys;
+  const cfg = settings.load();
+  const keys = cfg.hotkeys;
+  const seconds = cfg.delaySeconds;
+  const recording = recorder.active();
   tray.setContextMenu(
     Menu.buildFromTemplate([
+      ...(recording ? [{ label: 'Stop recording', click: () => recorder.stop() }, { type: 'separator' }] : []),
       { label: 'Capture region', accelerator: keys.captureRegion, click: () => flow.startRegionCapture() },
       { label: 'Capture entire screen', accelerator: keys.captureFullscreen, click: () => flow.captureFullscreen() },
       { label: 'Capture active window', accelerator: keys.captureActiveWindow, click: () => flow.captureActiveWindow() },
       { label: 'Capture last region', accelerator: keys.captureLastRegion, click: () => flow.captureLastRegion() },
+      {
+        label: `Timed capture (${seconds}s)`,
+        submenu: [
+          { label: 'Region', accelerator: keys.delayedCapture, click: () => flow.delayed('region') },
+          { label: 'Entire screen', click: () => flow.delayed('fullscreen') },
+          { label: 'Active window', click: () => flow.delayed('window') },
+        ],
+      },
       { type: 'separator' },
-      { label: 'Open NanoCapture', click: () => windows.createMainWindow({ show: true }) },
+      {
+        label: recording ? 'Stop recording' : 'Record screen',
+        accelerator: keys.recordRegion,
+        click: () => flow.startRegionCapture({ intent: 'record' }),
+      },
+      { label: 'Scrolling capture', accelerator: keys.scrollCapture, click: () => flow.startRegionCapture({ intent: 'scroll' }) },
+      ...(pin.count() ? [{ label: 'Close floating captures', click: () => pin.closeAll() }] : []),
+      { type: 'separator' },
+      { label: 'Open Snapture', click: () => openMainWindow() },
       { label: 'Open captures folder', click: () => shell.openPath(settings.load().saveFolder) },
       { type: 'separator' },
       {
@@ -112,6 +236,9 @@ function registerHotkeys() {
     [keys.captureFullscreen, () => flow.captureFullscreen()],
     [keys.captureActiveWindow, () => flow.captureActiveWindow()],
     [keys.captureLastRegion, () => flow.captureLastRegion()],
+    [keys.recordRegion, () => flow.startRegionCapture({ intent: 'record' })],
+    [keys.scrollCapture, () => flow.startRegionCapture({ intent: 'scroll' })],
+    [keys.delayedCapture, () => flow.delayed('region')],
   ];
   const failed = [];
   for (const [accelerator, handler] of bindings) {
@@ -136,15 +263,32 @@ function applyLaunchOnStartup() {
 
 /* ------------------------------------------------------------ window IPC */
 
+// The main window is built when it is asked for and really closed when it is
+// dismissed. It used to be hidden instead, which kept its renderer alive for as
+// long as the app sat in the tray; opening it again from cold takes a fraction
+// of a second, and that is the right side of the trade for something that
+// spends nearly all of its life closed.
+const wired = new WeakSet();
+
+function openMainWindow() {
+  const win = windows.createMainWindow({ show: true });
+  if (!wired.has(win)) {
+    wired.add(win);
+    wireWindowEvents(win);
+  }
+  // The library is about to be looked at, and perhaps searched: catch up on
+  // any captures whose text has not been read yet.
+  indexer.backfill();
+  return win;
+}
+
 function wireWindowEvents(win) {
   const send = () => win.webContents.send('win:maximize-changed', win.isMaximized());
   win.on('maximize', send);
   win.on('unmaximize', send);
-  win.on('close', (event) => {
-    if (!quitting && settings.load().general.closeToTray) {
-      event.preventDefault();
-      win.hide();
-    }
+  win.on('closed', () => {
+    // With "close to tray" off, closing the window is closing the app.
+    if (!quitting && !settings.load().general.closeToTray) app.quit();
   });
 }
 
@@ -168,10 +312,18 @@ ipcMain.handle('capture:region', () => flow.startRegionCapture());
 ipcMain.handle('capture:fullscreen', () => flow.captureFullscreen());
 ipcMain.handle('capture:active-window', () => flow.captureActiveWindow());
 ipcMain.handle('capture:last-region', () => flow.captureLastRegion());
+ipcMain.handle('capture:record', () => flow.startRegionCapture({ intent: 'record' }));
+ipcMain.handle('capture:scroll', () => flow.startRegionCapture({ intent: 'scroll' }));
+ipcMain.handle('capture:delayed', (_event, kind) => flow.delayed(kind ?? 'region'));
 
 ipcMain.handle('region:confirm', (_event, payload) => flow.finishFromRegion(payload ?? {}));
 ipcMain.on('region:cancel', () => flow.cancelRegion());
-ipcMain.on('region:ready', () => flow.regionReady());
+ipcMain.on('region:dismiss', () => flow.dismissRegion());
+ipcMain.on('region:ready', (_event, info) => flow.regionReady(info ?? {}));
+ipcMain.handle('region:keypress-frame', (_event, displayId, takenAt) => flow.keypressFrame(displayId, takenAt));
+ipcMain.on('region:freezing', () => flow.overlayFreezing());
+ipcMain.on('region:keypress-release', () => flow.releaseKeypressFrames());
+ipcMain.on('region:grabbed', (_event, payload) => flow.overlayGrabbed(payload));
 ipcMain.handle('region:pick-color', (_event, hex) => {
   clipboard.writeText(hex);
   flow.cancelRegion();
@@ -188,6 +340,8 @@ ipcMain.handle('editor:complete', (event, payload = {}) => {
   const result = meta.entryId
     ? tasks.updateCapture(meta.entryId, payload.dataURL, meta)
     : tasks.completeCapture(payload.dataURL, meta);
+  // Arrows and labels are text too: what is read is the capture as it now is.
+  indexer.queue(result.entry?.id, payload.dataURL);
   flow.broadcastHistory();
   senderWindow(event)?.close();
   return result;
@@ -247,20 +401,48 @@ ipcMain.handle('editor:save-as', async (event, payload = {}) => {
   const win = senderWindow(event);
   const image = tasks.imageFromDataURL(payload.dataURL);
   const suggested = tasks.expandPattern(cfg.fileNamePattern, payload.meta ?? {});
+  const ext = tasks.extensionFor(cfg.imageFormat);
+  const filters = [
+    { name: 'PNG image', extensions: ['png'] },
+    { name: 'JPEG image', extensions: ['jpg', 'jpeg'] },
+    { name: 'WebP image', extensions: ['webp'] },
+  ];
+  // The dialog opens on the first filter, so that is the format in Settings.
+  filters.sort((a, b) => b.extensions.includes(ext) - a.extensions.includes(ext));
   const { canceled, filePath } = await dialog.showSaveDialog(win, {
     title: 'Save capture',
-    defaultPath: path.join(cfg.saveFolder, `${suggested}.${cfg.imageFormat === 'jpg' ? 'jpg' : 'png'}`),
-    filters: [
-      { name: 'PNG image', extensions: ['png'] },
-      { name: 'JPEG image', extensions: ['jpg', 'jpeg'] },
-    ],
+    defaultPath: path.join(cfg.saveFolder, `${suggested}.${ext}`),
+    filters,
   });
   if (canceled || !filePath) return null;
-  const ext = path.extname(filePath).toLowerCase().replace('.', '');
-  const { buffer } = tasks.encode(image, ext, cfg.jpegQuality);
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, buffer);
-  return filePath;
+  try {
+    return await tasks.writeImageFile(filePath, image);
+  } catch (err) {
+    console.error('[editor] save as failed', err);
+    dialog.showErrorBox('Could not save the capture', err.message);
+    return null;
+  }
+});
+
+ipcMain.handle('editor:find-sensitive', async (_event, dataURL) => {
+  const image = tasks.imageFromDataURL(dataURL);
+  if (image.isEmpty()) return { boxes: [] };
+  return redact.find(image);
+});
+
+ipcMain.handle('editor:pin', (_event, dataURL) => {
+  const image = tasks.imageFromDataURL(dataURL);
+  if (image.isEmpty()) return false;
+  pin.open(image);
+  refreshTrayMenu();
+  return true;
+});
+
+// The editor's backdrop is remembered for the next capture, without telling
+// every window about a setting none of them shows.
+ipcMain.handle('editor:save-frame', (_event, frame) => {
+  if (frame && typeof frame === 'object') settings.save({ editor: { frame } });
+  return true;
 });
 
 ipcMain.handle('editor:print', (event, dataURL) => {
@@ -278,8 +460,111 @@ ipcMain.handle('editor:print', (event, dataURL) => {
 /* ----------------------------------------------------------- history IPC */
 
 ipcMain.handle('history:list', () => history.list());
-ipcMain.handle('history:remove', (_event, id, deleteFile) => history.remove(id, deleteFile));
-ipcMain.handle('history:clear', () => history.clear());
+// Both of these throw something away, so both ask first. A deleted capture's
+// file goes to the Recycle Bin rather than being unlinked, so even a yes can be
+// taken back.
+async function confirm(event, { message, detail, action }) {
+  const win = senderWindow(event);
+  const options = {
+    type: 'warning',
+    buttons: [action, 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+    title: 'Snapture',
+    message,
+    detail,
+  };
+  const { response } = await (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+  return response === 0;
+}
+
+ipcMain.handle('history:remove', async (event, id, deleteFile) => {
+  const entry = history.find(id);
+  if (!entry) return false;
+  const onDisk = deleteFile && entry.filePath && fs.existsSync(entry.filePath);
+  if (onDisk) {
+    const agreed = await confirm(event, {
+      message: `Delete ${path.basename(entry.filePath)}?`,
+      detail: 'The file will be moved to the Recycle Bin.',
+      action: 'Delete',
+    });
+    if (!agreed) return false;
+    try {
+      await shell.trashItem(entry.filePath);
+    } catch (err) {
+      console.error('[history] could not recycle', entry.filePath, err.message);
+      dialog.showErrorBox('Could not delete the file', err.message);
+      return false;
+    }
+  }
+  history.remove(id, false);
+  return true;
+});
+// A selection is asked about once, not once per capture.
+ipcMain.handle('history:remove-many', async (event, ids) => {
+  const entries = (ids ?? []).map((id) => history.find(id)).filter(Boolean);
+  if (!entries.length) return false;
+  const files = entries.filter((entry) => entry.filePath && fs.existsSync(entry.filePath));
+  const agreed = await confirm(event, {
+    message: `Delete ${entries.length} capture${entries.length === 1 ? '' : 's'}?`,
+    detail: files.length
+      ? `${files.length === 1 ? 'One file' : `${files.length} files`} will be moved to the Recycle Bin.`
+      : 'They only ever went to the clipboard, so there are no files to delete.',
+    action: 'Delete',
+  });
+  if (!agreed) return false;
+  for (const entry of entries) {
+    if (files.includes(entry)) {
+      try {
+        await shell.trashItem(entry.filePath);
+      } catch (err) {
+        // Its file is still there, so it stays in the list.
+        console.error('[history] could not recycle', entry.filePath, err.message);
+        continue;
+      }
+    }
+    history.remove(entry.id, false);
+  }
+  return true;
+});
+ipcMain.handle('history:pin', (_event, ids, pinned) => {
+  history.setPinned(ids ?? [], pinned);
+  return true;
+});
+// Hands the files to Windows as a real drag, so a capture can be dropped on a
+// chat, an email or a folder like any file from Explorer.
+ipcMain.on('history:drag', (event, ids) => {
+  const entries = (ids ?? [])
+    .map((id) => history.find(id))
+    .filter((entry) => entry?.filePath && fs.existsSync(entry.filePath));
+  if (!entries.length) return;
+  const icon = tasks.imageFromDataURL(entries[0].thumbnail).resize({ width: 128 });
+  const files = entries.map((entry) => entry.filePath);
+  event.sender.startDrag({ file: files[0], files, icon });
+});
+// A capture's right-click menu. It only says which entry was picked: the window
+// that asked already knows how to do each of them.
+ipcMain.handle('history:menu', (event, id) => {
+  const entry = history.find(id);
+  if (!entry) return null;
+  const onDisk = !!entry.filePath;
+  return new Promise((resolve) => {
+    const pick = (action) => () => resolve(action);
+    const still = entry.kind !== 'recording';
+    const menu = Menu.buildFromTemplate([
+      { label: 'Show in folder', enabled: onDisk, click: pick('reveal') },
+      ...(still ? [{ label: 'Float on screen', click: pick('float') }] : []),
+      { type: 'separator' },
+      { label: entry.url ? 'Upload again' : 'Upload', enabled: uploader.configured(), click: pick('upload') },
+      ...(entry.url ? [{ label: 'Copy link', click: pick('copy-link') }] : []),
+      { type: 'separator' },
+      { label: onDisk ? 'Delete' : 'Remove from list', click: pick('delete') },
+    ]);
+    // Closing comes with or without a pick, and not always after it.
+    menu.popup({ window: senderWindow(event) ?? undefined, callback: () => setTimeout(() => resolve(null), 150) });
+  });
+});
 ipcMain.handle('history:open', (_event, id) => {
   const entry = history.list().find((item) => item.id === id);
   if (entry?.filePath) shell.openPath(entry.filePath);
@@ -290,17 +575,41 @@ ipcMain.handle('history:reveal', (_event, id) => {
   if (entry?.filePath) shell.showItemInFolder(entry.filePath);
   return !!entry?.filePath;
 });
-ipcMain.handle('history:copy', (_event, id) => {
+ipcMain.handle('history:copy', async (_event, id) => {
   const entry = history.list().find((item) => item.id === id);
   if (!entry) return false;
-  const image = entry.filePath ? nativeImage.createFromPath(entry.filePath) : tasks.imageFromDataURL(entry.thumbnail);
+  // A recording goes on the clipboard as the file: a GIF pasted as a picture
+  // would arrive as its first frame.
+  if (entry.kind === 'recording') {
+    if (!entry.filePath) return false;
+    recorder.copyFileToClipboard(entry.filePath);
+    return true;
+  }
+  const image = entry.filePath ? await codec.loadImage(entry.filePath) : tasks.imageFromDataURL(entry.thumbnail);
+  if (image.isEmpty()) return false;
   clipboard.writeImage(image);
   return true;
 });
-ipcMain.handle('history:edit', (_event, id) => {
+ipcMain.handle('history:float', async (_event, id) => {
+  const entry = history.find(id);
+  if (!entry || entry.kind === 'recording') return false;
+  const image = entry.filePath && fs.existsSync(entry.filePath) ? await codec.loadImage(entry.filePath) : tasks.imageFromDataURL(entry.thumbnail);
+  if (image.isEmpty()) return false;
+  pin.open(image);
+  refreshTrayMenu();
+  return true;
+});
+ipcMain.handle('history:upload', (_event, id) => flow.uploadEntry(id));
+ipcMain.handle('history:copy-link', (_event, id) => {
+  const url = history.find(id)?.url;
+  if (url) clipboard.writeText(url);
+  return !!url;
+});
+ipcMain.handle('history:edit', async (_event, id) => {
   const entry = history.list().find((item) => item.id === id);
   if (!entry?.filePath || !fs.existsSync(entry.filePath)) return false;
-  const image = nativeImage.createFromPath(entry.filePath);
+  const image = await codec.loadImage(entry.filePath);
+  if (image.isEmpty()) return false;
   flow.openInEditor(image, { source: entry.source ?? 'history', entryId: entry.id, filePath: entry.filePath });
   return true;
 });
@@ -318,6 +627,8 @@ ipcMain.handle('settings:set', (_event, patch) => {
   }
   if (patch?.general && 'launchOnStartup' in patch.general) applyLaunchOnStartup();
   if (patch?.appearance) theme.broadcast();
+  if (patch?.region && 'instantCapture' in patch.region) flow.primeStreams();
+  if (patch?.general?.indexText) indexer.backfill();
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send('settings:changed', next);
   return { settings: next, failedHotkeys: [] };
 });
@@ -345,7 +656,7 @@ ipcMain.handle('settings:open-folder', () => shell.openPath(settings.load().save
 // Windows reserves the bare PrintScreen key for the built-in Snipping Tool.
 // We only ever read this value; flipping it is the user's call, through the
 // Windows Settings page we open for them.
-const PRINTSCREEN_KEY = 'HKCU\Control Panel\Keyboard';
+const PRINTSCREEN_KEY = String.raw`HKCU\Control Panel\Keyboard`;
 const PRINTSCREEN_VALUE = 'PrintScreenKeyForSnippingEnabled';
 
 ipcMain.handle('system:printscreen-owner', async () => {
@@ -369,8 +680,52 @@ ipcMain.handle('system:open-printscreen-settings', () => {
   return true;
 });
 
+const pinSender = (event) => event.sender;
+ipcMain.handle('pin:payload', (event) => pin.payload(pinSender(event)));
+ipcMain.on('pin:move', (event, point) => pin.moveTo(pinSender(event), point ?? {}));
+ipcMain.handle('pin:zoom', (event, options) => pin.zoom(pinSender(event), options ?? {}));
+ipcMain.handle('pin:fade', (event, step) => pin.fade(pinSender(event), Number(step) || 0));
+ipcMain.handle('pin:copy', (event) => pin.copy(pinSender(event)));
+ipcMain.handle('pin:save-as', (event) => pin.saveAs(pinSender(event)));
+ipcMain.on('pin:edit', (event) => pin.edit(pinSender(event)));
+ipcMain.on('pin:menu', (event) => pin.menu(pinSender(event)));
+ipcMain.on('pin:close', (event) => {
+  pin.close(pinSender(event));
+  setTimeout(refreshTrayMenu, 50);
+});
+
+recorder.onChange(trayRecording);
+ipcMain.on('recorder:ready', (_event, info) => recorder.ready(info ?? {}));
+ipcMain.on('recorder:frame', (_event, data, t) => recorder.frame(data, t));
+ipcMain.on('recorder:finish', (_event, result) => recorder.finish(result ?? {}));
+ipcMain.on('recorder:failed', (_event, message) => recorder.failed(message));
+ipcMain.on('recorder:cancel', () => recorder.cancel());
+
+/* ------------------------------------------------------------ upload IPC */
+
+ipcMain.handle('upload:destinations', () => uploader.list());
+ipcMain.handle('upload:import', async (event) => {
+  const win = senderWindow(event);
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+    title: 'Import ShareX custom uploaders',
+    filters: [{ name: 'ShareX custom uploader', extensions: ['sxcu', 'json'] }],
+    properties: ['openFile', 'multiSelections'],
+  });
+  if (canceled || !filePaths.length) return null;
+  const result = uploader.importFiles(filePaths);
+  const next = settings.load();
+  for (const other of BrowserWindow.getAllWindows()) other.webContents.send('settings:changed', next);
+  return { ...result, settings: next };
+});
+ipcMain.handle('upload:remove', (_event, id) => {
+  uploader.remove(id);
+  return settings.load();
+});
+
 ipcMain.on('toast:done', () => toast.hide());
 ipcMain.on('toast:activate', () => toast.activate());
+ipcMain.on('toast:edit', () => toast.edit());
+ipcMain.on('toast:drag', (event) => toast.drag(event.sender));
 
 ipcMain.handle('theme:get', () => theme.payload());
 

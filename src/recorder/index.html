@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; style-src 'self' 'unsafe-inline'" />
+    <title>Snapture - recording</title>
+    <link rel="stylesheet" href="./recorder.css" />
+  </head>
+  <body class="rec-body">
+    <!-- The bar is the recorder: it holds the capture stream and the encoder,
+         and is kept out of the recording itself (see recorder.cjs). -->
+    <div id="bar" class="bar">
+      <span id="dot" class="dot"></span>
+      <span id="time" class="time">0:00</span>
+      <span id="format" class="format"></span>
+      <span class="grip"></span>
+      <button id="pause" title="Pause"></button>
+      <button id="stop" class="stop" title="Stop and save"></button>
+      <button id="discard" title="Discard"></button>
+    </div>
+    <script type="module" src="./recorder.js"></script>
+  </body>
+</html>

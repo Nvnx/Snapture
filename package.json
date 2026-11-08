@@ -1,5 +1,5 @@
 {
-  "name": "nanocapture",
+  "name": "snapture",
   "private": true,
   "version": "2.0.0",
   "description": "A fast, no-bloat screen capture and annotation tool for Windows",
@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "concurrently -k -n vite,electron -c cyan,magenta \"npm:dev:vite\" \"npm:dev:electron\"",
     "dev:vite": "vite",
-    "dev:electron": "wait-on tcp:5173 && cross-env NANOCAPTURE_DEV_URL=http://localhost:5173 electron .",
+    "dev:electron": "wait-on tcp:5173 && cross-env SNAPTURE_DEV_URL=http://localhost:5173 electron .",
     "build": "vite build",
     "dist": "npm run build && electron-builder --win",
     "dist:dir": "npm run build && electron-builder --win --dir",
@@ -26,12 +26,13 @@
     "wait-on": "^9.0.3"
   },
   "build": {
-    "appId": "com.nano.capture",
-    "productName": "NanoCapture",
+    "appId": "com.snapture.app",
+    "productName": "Snapture",
     "directories": {
       "output": "dist_electron",
       "buildResources": "build"
     },
+    "electronLanguages": ["en-US"],
     "files": [
       "dist/**/*",
       "electron/**/*",
@@ -51,7 +52,7 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "shortcutName": "NanoCapture"
+      "shortcutName": "Snapture"
     }
   }
 }

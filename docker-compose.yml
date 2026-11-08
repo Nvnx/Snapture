@@ -3,7 +3,7 @@ services:
   #   -> writes dist/ and dist_electron/ back onto the host
   build:
     build: .
-    image: nanocapture-builder
+    image: snapture-builder
     working_dir: /project
     volumes:
       - .:/project
@@ -17,7 +17,7 @@ services:
   # docker compose run --rm shell   -> poke around the build environment
   shell:
     build: .
-    image: nanocapture-builder
+    image: snapture-builder
     working_dir: /project
     volumes:
       - .:/project

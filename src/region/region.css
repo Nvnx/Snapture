@@ -94,6 +94,15 @@
 
 #sel.adjustable .handle {
   opacity: 1;
+  transition: transform 0.08s ease-out, box-shadow 0.08s ease-out;
+}
+
+/* The handle the pointer is over. The hit area is a little wider than the dot
+   itself, so this lights up just before the pointer is dead on it - which is
+   the point: without it nothing on the overlay looks grabbable. */
+#sel .handle.hot {
+  transform: scale(1.5);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 32%, transparent);
 }
 
 #sel .handle.nw { left: -5px; top: -5px; }
@@ -187,12 +196,21 @@
 }
 
 .region-toolbar button {
-  display: grid;
-  place-items: center;
-  width: 34px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   height: 30px;
+  padding: 0 10px 0 8px;
   border-radius: 5px;
+  font-size: 12px;
   color: var(--text-dim);
+  /* The overlay hides the system cursor; these are the one place on it that is
+     an ordinary button, so say so. */
+  cursor: pointer;
+}
+
+.region-toolbar button[hidden] {
+  display: none;
 }
 
 .region-toolbar button:hover {
@@ -200,9 +218,17 @@
   color: var(--text);
 }
 
+/* Done is the one most captures end on, so it reads as the default at rest. */
+.region-toolbar button.accent {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
 .region-toolbar button.accent:hover {
   background: var(--accent);
   color: var(--accent-ink);
+  filter: brightness(1.1);
 }
 
 .hint {

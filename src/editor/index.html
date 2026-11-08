@@ -6,7 +6,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:"
     />
-    <title>NanoCapture Editor</title>
+    <title>Snapture Editor</title>
     <link rel="stylesheet" href="./editor.css" />
   </head>
   <body class="editor-body">
@@ -18,11 +18,17 @@
           <div id="tools" class="group"></div>
           <span class="sep"></span>
           <div class="group">
+            <button id="act-redact" class="dock-btn" title="Hide secrets: finds emails, keys, card numbers and covers them (H)"></button>
+            <button id="act-frame" class="dock-btn" title="Backdrop: padding, background and shadow around the capture (F)"></button>
+          </div>
+          <span class="sep"></span>
+          <div class="group">
             <button id="undo" class="dock-btn" title="Undo (Ctrl+Z)"></button>
             <button id="redo" class="dock-btn" title="Redo (Ctrl+Y)"></button>
           </div>
           <span class="sep"></span>
           <div class="group">
+            <button id="act-pin" class="dock-btn" title="Float on screen, above everything"></button>
             <button id="act-copy" class="dock-btn" title="Copy to clipboard (Ctrl+C)"></button>
             <button id="act-saveas" class="dock-btn" title="Save as... (Ctrl+Shift+S)"></button>
             <button id="act-print" class="dock-btn" title="Print"></button>
@@ -42,9 +48,13 @@
     </div>
 
     <main id="stage">
-      <div id="canvas-holder">
-        <canvas id="canvas"></canvas>
-        <textarea id="text-input" class="text-input" spellcheck="false" hidden></textarea>
+      <!-- The backdrop, when one is on, is drawn by CSS around the picture while
+           editing and painted for real only on export: see exportCanvas. -->
+      <div id="backdrop">
+        <div id="canvas-holder">
+          <canvas id="canvas"></canvas>
+          <textarea id="text-input" class="text-input" spellcheck="false" hidden></textarea>
+        </div>
       </div>
     </main>
 

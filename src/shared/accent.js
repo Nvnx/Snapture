@@ -70,6 +70,6 @@ export async function followSystemAccent(onChange) {
     const palette = applyAccent(data?.accent);
     onChange?.(palette, data);
   };
-  apply(await window.nano.theme.get());
-  window.nano.theme.onChanged(apply);
+  apply(await window.snapture.theme.get());
+  window.snapture.theme.onChanged(apply);
 }

@@ -4,27 +4,78 @@ import { followSystemAccent } from '../shared/accent.js';
 const el = (id) => document.getElementById(id);
 const grid = el('grid');
 const empty = el('empty');
-const settingsPanel = el('tab-settings');
+const settingsPanel = el('view-settings');
 
 let settings = null;
+let items = [];
+
+// The groups of settings. They share one entry in the sidebar and are told
+// apart by a row of tabs across the top of the page.
+const SECTIONS = {
+  capture: { label: 'Saving', icon: 'save', blurb: 'Where captures go and what they are called.' },
+  after: { label: 'After capture', icon: 'bolt', blurb: 'What happens the moment a capture is taken.' },
+  region: { label: 'Region', icon: 'crop', blurb: 'The overlay you draw a selection on.' },
+  recording: { label: 'Recording', icon: 'record', blurb: 'Video and GIF recordings of an area of the screen. Nothing extra to install.' },
+  upload: { label: 'Upload', icon: 'upload', blurb: 'Share a capture as a link. Bring your ShareX custom uploaders with you.' },
+  appearance: { label: 'Appearance', icon: 'drop', blurb: 'The colour Snapture highlights things with.' },
+  hotkeys: { label: 'Hotkeys', icon: 'keyboard', blurb: 'Click a shortcut, then press the keys you want. Esc cancels.' },
+  general: { label: 'General', icon: 'sliders', blurb: 'Startup, the tray and the library.' },
+};
+// The two pages that show captures: all of them, and the ones kept for good.
+const LIBRARY_VIEWS = {
+  library: {
+    title: 'Captures',
+    emptyTitle: 'No captures yet',
+    emptyHint: 'Press a hotkey, or pick a capture from the left.',
+  },
+  pinned: {
+    title: 'Pinned',
+    emptyTitle: 'Nothing pinned yet',
+    emptyHint: 'Pin a capture to keep it here. Pinned captures are never dropped by the history limit.',
+  },
+};
+let view = 'library';
+// The settings tab that was open last, which is where Settings goes back to.
+let section = 'capture';
 
 init();
 
 async function init() {
   followSystemAccent();
   paintChrome();
-  wireTabs();
+  wireNav();
   wireCaptureButtons();
+  wireCaptureMenu();
+  wireLibrary();
 
-  settings = await window.nano.settings.get();
+  settings = await window.snapture.settings.get();
   paintHotkeyHints();
   renderSettings();
   await reportHotkeyProblems();
   await refreshHistory();
 
-  el('version').textContent = `v${await window.nano.app.version()}`;
-  window.nano.history.onChanged(refreshHistory);
-  window.nano.settings.onChanged((next) => {
+  el('version').textContent = `Version ${await window.snapture.app.version()}`;
+  // Rebuilding the grid means fetching every thumbnail again, so a window that
+  // is minimised or hidden only notes that it is out of date and catches up
+  // when it is next looked at.
+  let stale = false;
+  window.snapture.history.onChanged(() => {
+    if (document.hidden) stale = true;
+    else refreshHistory();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !stale) return;
+    stale = false;
+    refreshHistory();
+  });
+  // Text read out of captures in the background changes what a search finds
+  // and nothing else, so the grid is only redrawn if one is being made.
+  window.snapture.history.onIndexed(async () => {
+    if (document.hidden) return (stale = true);
+    items = await window.snapture.history.list();
+    if (terms.length && !(view in SECTIONS)) renderLibrary();
+  });
+  window.snapture.settings.onChanged((next) => {
     settings = next;
     paintHotkeyHints();
     reportHotkeyProblems();
@@ -33,59 +84,165 @@ async function init() {
 
 function paintChrome() {
   el('win-min').innerHTML = icon('minimize', 14);
-  el('win-max').innerHTML = icon('maximize', 13);
   el('win-close').innerHTML = icon('close', 14);
-  el('win-min').onclick = () => window.nano.window.minimize();
-  el('win-max').onclick = () => window.nano.window.maximize();
-  el('win-close').onclick = () => window.nano.window.close();
-
-  el('open-folder').innerHTML = `${icon('folder', 14)}<span>Open folder</span>`;
-  el('open-folder').onclick = () => window.nano.settings.openFolder();
-  el('clear-history').innerHTML = `${icon('trash', 14)}<span>Clear list</span>`;
-  el('clear-history').onclick = async () => {
-    await window.nano.history.clear();
-    refreshHistory();
+  el('win-min').onclick = () => window.snapture.window.minimize();
+  el('win-max').onclick = () => window.snapture.window.maximize();
+  el('win-close').onclick = () => window.snapture.window.close();
+  const paintMax = (maximized) => {
+    el('win-max').innerHTML = icon(maximized ? 'restore' : 'maximize', 13);
+    el('win-max').title = maximized ? 'Restore' : 'Maximize';
   };
+  paintMax(false);
+  window.snapture.window.isMaximized().then(paintMax);
+  window.snapture.window.onMaximizeChange(paintMax);
 
-  const glyphs = { region: 'region', fullscreen: 'fullscreen', activeWindow: 'window', lastRegion: 'repeat' };
+  document.querySelector('.notice-glyph').innerHTML = icon('alert', 16);
+  document.querySelector('#open-folder .btn-glyph').innerHTML = icon('folder', 15);
+  document.querySelector('#bulk-pin .btn-glyph').innerHTML = icon('pin', 15);
+  document.querySelector('#bulk-delete .btn-glyph').innerHTML = icon('trash', 15);
+
+  el('capture-more').innerHTML = icon('chevron', 14);
+  document.querySelector('.search-glyph').innerHTML = icon('search', 14);
+
+  const glyphs = {
+    region: 'region',
+    fullscreen: 'fullscreen',
+    activeWindow: 'window',
+    lastRegion: 'repeat',
+    delayed: 'timer',
+    record: 'record',
+    scrolling: 'scroll',
+  };
   for (const button of document.querySelectorAll('.capture-btn')) {
-    button.querySelector('.glyph').innerHTML = icon(glyphs[button.dataset.capture], 22);
+    button.querySelector('.glyph').innerHTML = icon(glyphs[button.dataset.capture], 16);
   }
-  empty.querySelector('.empty-glyph').innerHTML = icon('image', 46);
+  for (const glyph of document.querySelectorAll('[data-icon]')) {
+    glyph.innerHTML = icon(glyph.dataset.icon, 16);
+  }
 }
 
-function wireTabs() {
-  for (const button of document.querySelectorAll('[data-tab]')) {
-    button.addEventListener('click', () => {
-      for (const other of document.querySelectorAll('[data-tab]')) {
-        other.classList.toggle('active', other === button);
-      }
-      el('tab-history').hidden = button.dataset.tab !== 'history';
-      el('tab-settings').hidden = button.dataset.tab !== 'settings';
-    });
+// The settings tabs are drawn, and drawn again, long after this runs, so the
+// clicks are caught on the way up rather than on each button.
+function wireNav() {
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-view]');
+    if (button) showView(button.dataset.view);
+  });
+  el('notice-fix').onclick = () => showView('hotkeys');
+}
+
+function showView(id) {
+  // The sidebar's one Settings entry opens whichever tab was open last.
+  if (id === 'settings') id = section;
+  const moved = view !== id;
+  view = id;
+  const inSettings = id in SECTIONS;
+  if (inSettings) section = id;
+  for (const button of document.querySelectorAll('[data-view]')) {
+    const target = button.dataset.view;
+    button.classList.toggle('active', target === id || (target === 'settings' && inSettings));
   }
+  const library = el('view-library');
+  if (moved) setSelecting(false);
+  if (!inSettings) {
+    renderLibrary();
+    // Captures and Pinned are the same element, so going between them has to
+    // ask for the entrance again; coming from settings un-hides it, which
+    // already does.
+    if (moved && !library.hidden) {
+      library.style.animation = 'none';
+      void library.offsetWidth;
+      library.style.animation = '';
+    }
+  }
+  library.hidden = inSettings;
+  settingsPanel.hidden = !inSettings;
+  for (const group of settingsPanel.querySelectorAll('.group')) {
+    group.hidden = group.dataset.section !== id;
+  }
+  const scroller = settingsPanel.querySelector('.view-scroll');
+  if (scroller) scroller.scrollTop = 0;
+  paintNotice();
 }
 
 function wireCaptureButtons() {
   for (const button of document.querySelectorAll('.capture-btn')) {
     button.addEventListener('click', () => {
+      setCaptureMenu(false);
+      // The main process hides our windows and the overlay waits for the
+      // desktop to repaint into its streams; doing anything here too would
+      // only add to the wait.
       const kind = button.dataset.capture;
-      window.nano.window.hide();
-      setTimeout(() => window.nano.capture[kind](), 120);
+      if (kind === 'delayed') window.snapture.capture.delayed('region');
+      else window.snapture.capture[kind]();
     });
   }
 }
 
+// The other kinds of capture, behind the arrow on the New capture button.
+function setCaptureMenu(open) {
+  el('capture-menu').hidden = !open;
+  el('capture-more').setAttribute('aria-expanded', String(open));
+  el('capture-more').classList.toggle('open', open);
+}
+
+function wireCaptureMenu() {
+  const menu = el('capture-menu');
+  const more = el('capture-more');
+  more.addEventListener('click', () => {
+    setCaptureMenu(menu.hidden);
+    if (!menu.hidden) menu.querySelector('button').focus();
+  });
+  // Anywhere else puts it away again.
+  document.addEventListener('pointerdown', (event) => {
+    if (!menu.hidden && !event.target.closest('.capture-split')) setCaptureMenu(false);
+  });
+  window.addEventListener('blur', () => setCaptureMenu(false));
+  menu.addEventListener('keydown', (event) => {
+    const entries = [...menu.querySelectorAll('button')];
+    const at = entries.indexOf(document.activeElement);
+    if (event.key === 'Escape') {
+      setCaptureMenu(false);
+      more.focus();
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      entries[(at + step + entries.length) % entries.length].focus();
+    }
+  });
+}
+
 function paintHotkeyHints() {
+  const delayed = el('delayed-label');
+  if (delayed && settings) delayed.textContent = `Region in ${settings.delaySeconds}s`;
   for (const span of document.querySelectorAll('.hk')) {
-    span.textContent = settings?.hotkeys?.[span.dataset.hk] ?? '';
+    const key = settings?.hotkeys?.[span.dataset.hk] ?? '';
+    // The sidebar is narrow; the tooltip spells the key out in full.
+    span.textContent = key.replace('PrintScreen', 'PrtSc');
+    const button = span.closest('.capture-btn');
+    const label = button.dataset.title ?? button.querySelector('.label').textContent;
+    button.title = key ? `${label} (${key})` : label;
   }
+}
+
+let snackTimer = null;
+
+// A word of confirmation that goes away by itself.
+function snack(text) {
+  const node = el('snack');
+  node.textContent = text;
+  // Hidden and shown again so the entrance plays even when one is still up.
+  node.hidden = true;
+  void node.offsetWidth;
+  node.hidden = false;
+  clearTimeout(snackTimer);
+  snackTimer = setTimeout(() => (node.hidden = true), 1800);
 }
 
 async function describeAccent() {
   const hint = el('a-accent-hint');
   if (!hint) return;
-  const theme = await window.nano.theme.get();
+  const theme = await window.snapture.theme.get();
   hint.textContent = settings.appearance.useSystemAccent
     ? theme.systemAccent
       ? `Following Windows: ${theme.systemAccent}`
@@ -93,91 +250,388 @@ async function describeAccent() {
     : 'Using the colour chosen here.';
 }
 
+let failedHotkeys = [];
+
+// The banner says there is a problem; the Hotkeys page explains it, so the
+// banner steps aside there.
+function paintNotice() {
+  el('notice').hidden = failedHotkeys.length === 0 || view === 'hotkeys';
+}
+
 // Windows hands out global hotkeys first-come-first-served; a bare PrintScreen
 // is usually already claimed by the built-in Snipping Tool shortcut.
 async function reportHotkeyProblems() {
-  const failed = await window.nano.settings.failedHotkeys();
-  const note = el('hotkey-status');
-  const banner = el('status');
-  if (!failed?.length) {
-    if (note) note.textContent = '';
-    return;
+  const failed = (await window.snapture.settings.failedHotkeys()) ?? [];
+  failedHotkeys = failed;
+  const isFailed = (name) => failed.includes(settings?.hotkeys?.[name]);
+  // Everything the warning touches is set on every pass, so it goes away again
+  // as soon as Windows lets the key be registered.
+  for (const button of document.querySelectorAll('[data-view="hotkeys"], [data-view="settings"]')) {
+    button.classList.toggle('warn', failed.length > 0);
   }
-  const owner = failed.includes('PrintScreen') ? await window.nano.system.printScreenOwner() : null;
-  const message = owner?.claimed
-    ? `Windows is holding the PrintScreen key for the built-in Snipping Tool.`
-    : `Windows refused ${failed.join(', ')} - another app already owns it. Pick another key below.`;
-  if (note) {
-    note.textContent = message;
-    const fix = el('fix-printscreen');
-    if (fix) fix.hidden = !owner?.claimed;
-  }
-  if (banner) banner.textContent = `Hotkey unavailable: ${failed.join(', ')}`;
   for (const span of document.querySelectorAll('.hk')) {
-    span.style.color = failed.includes(span.textContent) ? 'var(--danger)' : '';
+    span.classList.toggle('bad', isFailed(span.dataset.hk));
   }
+  for (const row of settingsPanel.querySelectorAll('[data-hotkey-row]')) {
+    row.classList.toggle('bad', isFailed(row.dataset.hotkeyRow));
+  }
+  const callout = el('hotkey-callout');
+  if (callout) callout.hidden = failed.length === 0;
+  paintNotice();
+  if (!failed.length) return;
+
+  const owner = failed.includes('PrintScreen') ? await window.snapture.system.printScreenOwner() : null;
+  el('notice-text').textContent = `Hotkey unavailable: ${failed.join(', ')}`;
+  if (!callout) return;
+  el('hotkey-status').textContent = owner?.claimed
+    ? 'Windows is holding the PrintScreen key for the built-in Snipping Tool.'
+    : `Windows refused ${failed.join(', ')} - another app already owns it. Pick another key below.`;
+  el('fix-printscreen-row').hidden = !owner?.claimed;
 }
 
-/* -------------------------------------------------------------- history */
+/* -------------------------------------------------------------- library */
+
+// Ticking captures to act on several at once. The set is only ever ids that
+// are on screen: it is pruned every time the grid is drawn.
+let selecting = false;
+const selected = new Set();
+
+// The list can be narrowed two ways at once: to a day, and to the captures
+// with some words in them.
+let when = 'all';
+let terms = [];
+
+// Everything on this page before any narrowing.
+const pageItems = () => (view === 'pinned' ? items.filter((item) => item.pinned) : items);
+
+const fileName = (item) => (item.filePath ?? '').split(/[\\/]/).pop();
+
+// Every word has to be somewhere in the capture: in the text read off it, or
+// in the name of its file.
+function matches(item) {
+  const haystack = `${item.text ?? ''}\n${fileName(item)}`.toLowerCase();
+  return terms.every((term) => haystack.includes(term));
+}
+
+function shownItems() {
+  let list = pageItems();
+  if (when !== 'all') list = list.filter((item) => dayOf(item.date) === when);
+  if (terms.length) list = list.filter(matches);
+  return list;
+}
+
+// The words around the first place a search hit, to show why a capture is in
+// the results. Empty when it was the file name that matched.
+function excerpt(item) {
+  const text = (item.text ?? '').replace(/\s+/g, ' ');
+  const at = text.toLowerCase().indexOf(terms[0]);
+  if (at < 0) return '';
+  const from = Math.max(0, at - 14);
+  return `${from > 0 ? '\u2026' : ''}${text.slice(from, at + 60)}`;
+}
+
+// Captures a search cannot find yet, because their text is still being read.
+const unread = () =>
+  settings?.general?.indexText === false ? 0 : pageItems().filter((item) => item.filePath && item.text === undefined).length;
+
+const plural = (count, word = 'capture') => `${count} ${word}${count === 1 ? '' : 's'}`;
+const allPinned = (ids) => ids.length > 0 && ids.every((id) => items.find((item) => item.id === id)?.pinned);
+
+function wireLibrary() {
+  el('open-folder').onclick = () => window.snapture.settings.openFolder();
+  el('select-toggle').onclick = () => setSelecting(!selecting);
+  el('bulk-all').onclick = () => {
+    const shown = shownItems();
+    const all = shown.every((item) => selected.has(item.id));
+    selected.clear();
+    if (!all) for (const item of shown) selected.add(item.id);
+    paintSelection();
+  };
+  el('bulk-pin').onclick = async () => {
+    const ids = [...selected];
+    const pin = !allPinned(ids);
+    await window.snapture.history.pin(ids, pin);
+    setSelecting(false);
+    await refreshHistory();
+    snack(`${pin ? 'Pinned' : 'Unpinned'} ${plural(ids.length)}`);
+  };
+  el('bulk-delete').onclick = async () => {
+    const ids = [...selected];
+    // The main process asks once for the whole selection.
+    if (!(await window.snapture.history.removeMany(ids))) return;
+    setSelecting(false);
+    await refreshHistory();
+    snack(`Deleted ${plural(ids.length)}`);
+  };
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && selecting) setSelecting(false);
+    if (event.key.toLowerCase() === 'f' && event.ctrlKey && !(view in SECTIONS)) {
+      event.preventDefault();
+      el('search').select();
+    }
+  });
+
+  for (const button of el('when').children) {
+    button.onclick = () => {
+      when = button.dataset.when;
+      renderLibrary();
+    };
+  }
+
+  // The grid is rebuilt for every change, thumbnails and all, so a word being
+  // typed is waited out rather than searched for letter by letter.
+  const search = el('search');
+  let typing = null;
+  const apply = () => {
+    clearTimeout(typing);
+    terms = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    renderLibrary();
+  };
+  search.addEventListener('input', () => {
+    clearTimeout(typing);
+    typing = setTimeout(apply, 140);
+  });
+  search.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') apply();
+    if (event.key !== 'Escape' || !search.value) return;
+    event.stopPropagation();
+    search.value = '';
+    apply();
+  });
+}
+
+// What an empty page says, which depends on why it is empty.
+function emptyState(page) {
+  if (!pageItems().length) return [page.emptyTitle, page.emptyHint];
+  if (terms.length) {
+    const waiting = unread();
+    return [
+      'Nothing matches',
+      waiting
+        ? `Still reading the text in ${plural(waiting)}. They will turn up here if they match.`
+        : 'Search looks at the text in each capture and at its file name.',
+    ];
+  }
+  return [`Nothing ${view === 'pinned' ? 'pinned' : 'captured'} ${when}`, ''];
+}
+
+function setSelecting(on) {
+  selecting = on;
+  if (!on) selected.clear();
+  paintSelection();
+}
+
+function toggleSelected(id) {
+  if (!selected.delete(id)) selected.add(id);
+  paintSelection();
+}
+
+function paintSelection() {
+  const shown = shownItems();
+  el('view-library').classList.toggle('selecting', selecting);
+  document.body.classList.toggle('bulk-open', selecting);
+  for (const card of grid.querySelectorAll('.card')) {
+    card.classList.toggle('selected', selected.has(card.dataset.id));
+  }
+  const toggle = el('select-toggle');
+  toggle.textContent = selecting ? 'Done' : 'Select';
+  toggle.classList.toggle('primary', selecting);
+  toggle.disabled = !selecting && shown.length === 0;
+
+  el('bulk').hidden = !selecting;
+  el('bulk-count').textContent = `${selected.size} selected`;
+  el('bulk-all').textContent = shown.length > 0 && selected.size === shown.length ? 'Select none' : 'Select all';
+  el('bulk-pin-label').textContent = allPinned([...selected]) ? 'Unpin' : 'Pin';
+  el('bulk-pin').disabled = el('bulk-delete').disabled = selected.size === 0;
+}
 
 async function refreshHistory() {
-  const items = await window.nano.history.list();
-  empty.hidden = items.length > 0;
-  grid.hidden = items.length === 0;
-  el('status').textContent = items.length ? `${items.length} capture${items.length === 1 ? '' : 's'}` : 'Ready';
-  reportHotkeyProblems();
-
-  grid.innerHTML = items
-    .map(
-      (item) => `
-      <article class="card" data-id="${item.id}">
-        <img class="thumb" src="${item.thumbnail}" alt="" />
-        <div class="info">
-          <span class="name" title="${escapeHtml(item.filePath ?? 'Clipboard only')}">${escapeHtml(baseName(item.filePath))}</span>
-          <span class="sub">${item.width} x ${item.height} &middot; ${formatDate(item.date)}</span>
-        </div>
-        <div class="row">
-          <button data-act="copy" title="Copy image">${icon('copy', 15)}</button>
-          <button data-act="edit" title="Open in editor">${icon('edit', 15)}</button>
-          <button data-act="reveal" title="Show in folder">${icon('folder', 15)}</button>
-          <button data-act="delete" class="danger" title="Delete file">${icon('trash', 15)}</button>
-        </div>
-      </article>`,
-    )
-    .join('');
+  items = await window.snapture.history.list();
+  if (view in SECTIONS) paintCounts();
+  else renderLibrary();
 }
 
-grid.addEventListener('click', async (event) => {
-  const card = event.target.closest('.card');
-  if (!card) return;
-  const id = card.dataset.id;
-  const act = event.target.closest('[data-act]')?.dataset.act;
+function paintCounts() {
+  el('nav-count').textContent = items.length || '';
+  el('nav-pinned').textContent = items.filter((item) => item.pinned).length || '';
+}
 
-  if (!act) {
-    if (event.target.classList.contains('thumb')) window.nano.history.open(id);
-    return;
+function renderLibrary() {
+  const page = LIBRARY_VIEWS[view] ?? LIBRARY_VIEWS.library;
+  const all = pageItems();
+  const shown = shownItems();
+  const narrowed = when !== 'all' || terms.length > 0;
+  paintCounts();
+  el('library-title').textContent = page.title;
+  el('library-count').textContent = !all.length
+    ? ''
+    : narrowed
+      ? `${shown.length} of ${all.length}`
+      : view === 'pinned'
+        ? `${shown.length} pinned`
+        : plural(shown.length);
+  // Nothing to narrow down on a page with nothing on it.
+  el('filters').hidden = all.length === 0;
+  for (const button of el('when').children) {
+    button.classList.toggle('active', button.dataset.when === when);
   }
-  if (act === 'copy') {
-    await window.nano.history.copy(id);
-    el('status').textContent = 'Copied to clipboard';
+  const [emptyTitle, emptyHint] = emptyState(page);
+  el('empty-title').textContent = emptyTitle;
+  el('empty-hint').textContent = emptyHint;
+  empty.hidden = shown.length > 0;
+  grid.hidden = shown.length === 0;
+
+  // Newest first already, so walking the list once is enough to group it.
+  const days = [];
+  for (const item of shown) {
+    const label = dayLabel(item.date);
+    if (days.at(-1)?.label !== label) days.push({ label, items: [] });
+    days.at(-1).items.push(item);
   }
-  if (act === 'edit') await window.nano.history.edit(id);
-  if (act === 'reveal') await window.nano.history.reveal(id);
-  if (act === 'delete') {
-    await window.nano.history.remove(id, true);
+
+  grid.innerHTML = days
+    .map(
+      (day) => `
+      <section class="day">
+        <h4>${day.label}<small>${day.items.length}</small></h4>
+        <div class="grid">${day.items.map(cardHtml).join('')}</div>
+      </section>`,
+    )
+    .join('');
+
+  for (const id of [...selected]) {
+    if (!shown.some((item) => item.id === id)) selected.delete(id);
+  }
+  if (selecting && !shown.length) selecting = false;
+  paintSelection();
+}
+
+const formatDuration = (ms) => {
+  const s = Math.max(1, Math.round((ms ?? 0) / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+function cardHtml(item) {
+  // A capture that only ever went to the clipboard has no file to act on.
+  const onDisk = !!item.filePath;
+  const hit = terms.length ? excerpt(item) : '';
+  const recording = item.kind === 'recording';
+  const kind = recording ? (fileName(item).toLowerCase().endsWith('.gif') ? 'GIF' : 'Video') : '';
+  // The time is what a capture is recognised by; nobody remembers a file name,
+  // so that waits in the tooltip.
+  return `
+    <article class="card${item.pinned ? ' pinned' : ''}" data-id="${item.id}" tabindex="0" draggable="${onDisk}">
+      <img class="thumb" src="${item.thumbnail}" alt="" draggable="false" loading="lazy" decoding="async" />
+      ${recording ? `<span class="badge">${icon('play', 11)}${kind} &middot; ${formatDuration(item.duration)}</span>` : ''}
+      ${item.url ? `<span class="badge link" title="${escapeHtml(item.url)}">${icon('link', 11)}</span>` : ''}
+      <button class="pin-btn" data-act="pin" title="${item.pinned ? 'Unpin' : 'Pin'}">${icon('pin', 15)}</button>
+      <div class="info" title="${escapeHtml(item.filePath ?? 'Clipboard only')}">
+        <span class="name">${formatTime(item.date)}</span>
+        ${
+          hit
+            ? `<span class="sub hit" title="${escapeHtml(hit)}">${escapeHtml(hit)}</span>`
+            : `<span class="sub">${item.width} x ${item.height}${onDisk ? '' : ' &middot; Clipboard only'}</span>`
+        }
+      </div>
+      <div class="row-actions">
+        <button data-act="copy" title="${recording ? 'Copy the file' : 'Copy image'}">${icon('copy', 15)}</button>
+        ${onDisk && !recording ? `<button data-act="edit" title="Open in editor">${icon('edit', 15)}</button>` : ''}
+      </div>
+    </article>`;
+}
+
+async function act(id, action) {
+  if (action === 'open') window.snapture.history.open(id);
+  if (action === 'copy') {
+    const copied = await window.snapture.history.copy(id);
+    snack(copied ? 'Copied to clipboard' : 'That capture could not be read');
+  }
+  if (action === 'edit') await window.snapture.history.edit(id);
+  if (action === 'float') await window.snapture.history.pinToScreen(id);
+  if (action === 'upload') {
+    snack('Uploading...');
+    const url = await window.snapture.history.upload(id);
+    if (url) snack(settings.upload.copyLink ? 'Link copied' : 'Uploaded');
     refreshHistory();
   }
+  if (action === 'copy-link' && (await window.snapture.history.copyLink(id))) snack('Link copied');
+  if (action === 'reveal') await window.snapture.history.reveal(id);
+  if (action === 'pin') {
+    const pin = !items.find((item) => item.id === id)?.pinned;
+    await window.snapture.history.pin([id], pin);
+    await refreshHistory();
+    snack(pin ? 'Pinned' : 'Unpinned');
+  }
+  if (action === 'delete') {
+    // The main process asks before it deletes a file, and answers false if the
+    // user backed out.
+    if (await window.snapture.history.remove(id, true)) refreshHistory();
+  }
+}
+
+grid.addEventListener('click', (event) => {
+  const card = event.target.closest('.card');
+  if (!card) return;
+  const action = event.target.closest('[data-act]')?.dataset.act;
+  // While selecting, a click anywhere on a card ticks it.
+  if (selecting) toggleSelected(card.dataset.id);
+  else if (action) act(card.dataset.id, action);
+  else if (event.target.classList.contains('thumb')) act(card.dataset.id, 'open');
 });
 
-const baseName = (filePath) => (filePath ? filePath.split(/[\\/]/).pop() : 'Clipboard only');
+// The things done to a capture once in a while - finding its file, getting rid
+// of it - wait behind a right-click rather than sitting on every picture. The
+// menu is a native one, put up by the main process, which answers with what was
+// picked.
+grid.addEventListener('contextmenu', async (event) => {
+  const card = event.target.closest('.card');
+  if (!card || selecting) return;
+  event.preventDefault();
+  const action = await window.snapture.history.menu(card.dataset.id);
+  if (action) act(card.dataset.id, action);
+});
 
-function formatDate(ms) {
+// A card that has been tabbed to works without the mouse.
+grid.addEventListener('keydown', (event) => {
+  if (!event.target.classList.contains('card')) return;
+  const id = event.target.dataset.id;
+  if (selecting) {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    toggleSelected(id);
+  } else if (event.key === 'Enter') act(id, 'open');
+  else if (event.key === 'Delete') act(id, 'delete');
+  else if (event.key.toLowerCase() === 'c' && event.ctrlKey) act(id, 'copy');
+});
+
+// Dragging a card out of the window drags its file, as from Explorer. The
+// main process starts the real drag; a ticked card takes the others with it.
+grid.addEventListener('dragstart', (event) => {
+  event.preventDefault();
+  const id = event.target.closest('.card')?.dataset.id;
+  if (!id) return;
+  window.snapture.history.drag(selecting && selected.has(id) ? [...selected] : [id]);
+});
+
+const formatTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+// 'today', 'yesterday', or null for anything older.
+function dayOf(ms) {
+  const day = new Date(ms).toDateString();
+  const today = new Date();
+  if (day === today.toDateString()) return 'today';
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  return day === yesterday.toDateString() ? 'yesterday' : null;
+}
+
+function dayLabel(ms) {
   const date = new Date(ms);
   const today = new Date();
-  const sameDay = date.toDateString() === today.toDateString();
-  return sameDay
-    ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    : date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  const recent = dayOf(ms);
+  if (recent) return recent === 'today' ? 'Today' : 'Yesterday';
+  const options = { weekday: 'short', month: 'short', day: 'numeric' };
+  if (date.getFullYear() !== today.getFullYear()) options.year = 'numeric';
+  return date.toLocaleDateString([], options);
 }
 
 function escapeHtml(value) {
@@ -186,115 +640,262 @@ function escapeHtml(value) {
 
 /* ------------------------------------------------------------- settings */
 
+const FORMAT_HINTS = {
+  png: 'Keeps every pixel. The largest files of the three.',
+  jpg: 'Small files, at the cost of some sharpness around text.',
+  webp: 'Usually well under the size of a PNG, with little to show for it. Not every app opens it.',
+};
+
 const HOTKEY_LABELS = {
   captureRegion: 'Capture region',
   captureFullscreen: 'Capture entire screen',
   captureActiveWindow: 'Capture active window',
   captureLastRegion: 'Capture last region',
+  delayedCapture: 'Timed capture',
+  recordRegion: 'Record screen (again to stop)',
+  scrollCapture: 'Scrolling capture',
 };
+
+const PATTERN_TOKENS = [
+  ['%Y', 'Year'],
+  ['%M', 'Month'],
+  ['%D', 'Day'],
+  ['%h', 'Hour'],
+  ['%m', 'Minute'],
+  ['%s', 'Second'],
+  ['%ms', 'Millisecond'],
+  ['%width', 'Width in pixels'],
+  ['%height', 'Height in pixels'],
+  ['%rn', 'Six random characters'],
+  ['%un', 'Your Windows user name'],
+];
+
+// What a pattern would come out as right now. The real names are made in the
+// main process (tasks.cjs); this only has to look like one.
+function patternExample(pattern, format) {
+  const now = new Date();
+  const pad = (n, len = 2) => String(n).padStart(len, '0');
+  const tokens = {
+    '%Y': now.getFullYear(),
+    '%M': pad(now.getMonth() + 1),
+    '%D': pad(now.getDate()),
+    '%h': pad(now.getHours()),
+    '%m': pad(now.getMinutes()),
+    '%s': pad(now.getSeconds()),
+    '%ms': pad(now.getMilliseconds(), 3),
+    '%width': 1920,
+    '%height': 1080,
+    '%pn': 'Snapture',
+    '%un': 'you',
+    '%rn': 'k3x9qa',
+  };
+  let out = pattern || '%Y-%M-%D_%h-%m-%s';
+  for (const key of Object.keys(tokens).sort((a, b) => b.length - a.length)) {
+    out = out.split(key).join(String(tokens[key]));
+  }
+  return `${out.replace(/[<>:"/\\|?*]/g, '_')}.${format}`;
+}
 
 function renderSettings() {
   const s = settings;
   settingsPanel.innerHTML = `
-    <div class="settings">
-      <section class="group">
-        <h3>Capture</h3>
-        ${field('Save folder', `
-          <input type="text" id="save-folder" value="${escapeHtml(s.saveFolder)}" readonly />
-          <button class="btn" id="pick-folder">Browse</button>`)}
-        ${field('File name pattern', `
-          <input type="text" id="pattern" value="${escapeHtml(s.fileNamePattern)}" />`)}
-        ${field('', `<span class="pattern-help">%Y %M %D year/month/day &middot; %h %m %s time &middot; %ms &middot; %width %height &middot; %rn random &middot; %un user</span>`)}
-        ${field('Image format', `
-          <select id="format">
-            <option value="png"${s.imageFormat === 'png' ? ' selected' : ''}>PNG (lossless)</option>
-            <option value="jpg"${s.imageFormat === 'jpg' ? ' selected' : ''}>JPEG</option>
-          </select>
-          <span class="hint">JPEG quality</span>
-          <input type="number" id="quality" min="10" max="100" value="${s.jpegQuality}" style="width:70px" />`)}
-      </section>
-
-      <section class="group">
-        <h3>After capture</h3>
-        ${checkbox('copy-clip', 'Copy image to clipboard straight away', s.afterCapture.copyToClipboard)}
-        ${checkbox('save-file', 'Save image to file straight away', s.afterCapture.saveToFile)}
-        ${checkbox('open-editor', 'Always open the annotation editor, not just when the edit button is used', s.afterCapture.openEditor)}
-        ${checkbox('notify', 'Show a confirmation card', s.afterCapture.showNotification)}
-        ${checkbox('sound', 'Play a sound', s.afterCapture.playSound)}
-      </section>
-
-      <section class="group">
-        <h3>Region selector</h3>
-        ${checkbox('r-magnifier', 'Show pixel magnifier', s.region.showMagnifier)}
-        ${checkbox('r-crosshair', 'Show crosshair guides', s.region.showCrosshair)}
-        ${checkbox('r-info', 'Show position, size and colour readout', s.region.showInfo)}
-        ${checkbox('r-windows', 'Detect windows under the cursor', s.region.detectWindows)}
-        ${checkbox('r-confirm', 'Capture as soon as the mouse is released', s.region.confirmOnRelease)}
-        ${field('Dim strength', `
-          <input type="range" id="r-dim" min="0" max="0.85" step="0.05" value="${s.region.dimOpacity}" />
-          <span class="hint" id="r-dim-value">${Math.round(s.region.dimOpacity * 100)}%</span>`)}
-      </section>
-
-      <section class="group">
-        <h3>Appearance</h3>
-        ${checkbox('a-system', 'Use the Windows accent colour', s.appearance.useSystemAccent)}
-        ${field('Accent colour', `
-          <input type="color" id="a-accent" value="${s.appearance.accentColor}" ${s.appearance.useSystemAccent ? 'disabled' : ''} />
-          <span class="hint" id="a-accent-hint"></span>`)}
-      </section>
-
-      <section class="group">
-        <h3>Hotkeys</h3>
-        ${Object.entries(HOTKEY_LABELS)
+    <header class="settings-head">
+      <h1>Settings</h1>
+      <nav class="tabs">
+        ${Object.entries(SECTIONS)
           .map(
-            ([key, label]) =>
-              field(
-                label,
-                `<input type="text" class="hotkey-input" data-hotkey="${key}" value="${escapeHtml(s.hotkeys[key])}" readonly />
-                 <button class="btn ghost" data-clear-hotkey="${key}">Clear</button>`,
-              ),
+            ([id, entry]) => `
+            <button class="tab" data-view="${id}">${icon(entry.icon, 15)}<span>${entry.label}</span></button>`,
           )
           .join('')}
-        <p class="hint" id="hotkey-status"></p>
-        <div class="field" id="fix-printscreen-row">
-          <label>PrintScreen key</label>
-          <div class="control">
-            <button class="btn" id="fix-printscreen" hidden>Open Windows keyboard settings</button>
-            <span class="hint">Turn off "Use the Print screen key to open screen capture", then restart NanoCapture.</span>
-          </div>
-        </div>
-      </section>
+      </nav>
+    </header>
+    <div class="view-scroll settings-scroll">
+      ${group('capture', [
+        panel([
+          row('Save folder', 'Every capture saved to a file lands here.', `
+            <input type="text" id="save-folder" value="${escapeHtml(s.saveFolder)}" readonly />
+            <button class="btn" id="pick-folder">Browse</button>`, 'wide'),
+          `<div class="row stack">
+            ${rowText('File name', 'Type a pattern, or click a token to add it where the cursor is.')}
+            <div class="row-control">
+              <input type="text" id="pattern" value="${escapeHtml(s.fileNamePattern)}" spellcheck="false" />
+            </div>
+            <div class="tokens">
+              ${PATTERN_TOKENS.map(([token, meaning]) => `<button class="token" data-token="${token}" title="${meaning}">${token}</button>`).join('')}
+            </div>
+            <div class="example">Comes out as <b id="pattern-example"></b></div>
+          </div>`,
+        ]),
+        panel([
+          row('Image format', '<span id="format-hint"></span>', `
+            <div class="seg" id="format">
+              <button data-value="png">PNG</button>
+              <button data-value="jpg">JPEG</button>
+              <button data-value="webp">WebP</button>
+            </div>`),
+          row('JPEG quality', 'Higher looks better and takes more space.', `
+            <input type="range" id="quality" min="10" max="100" step="1" value="${s.jpegQuality}" />
+            <span class="value" id="quality-value"></span>`, '', 'id="quality-row"'),
+          row('WebP quality', 'At 100% nothing is lost, but the file can come out larger than a PNG.', `
+            <input type="range" id="webp-quality" min="10" max="100" step="1" value="${s.webpQuality}" />
+            <span class="value" id="webp-quality-value"></span>`, '', 'id="webp-quality-row"'),
+        ]),
+      ])}
 
-      <section class="group">
-        <h3>General</h3>
-        ${checkbox('g-startup', 'Start with Windows', s.general.launchOnStartup)}
-        ${checkbox('g-minimized', 'Start minimised to tray', s.general.startMinimized)}
-        ${checkbox('g-tray', 'Close button hides to tray', s.general.closeToTray)}
-        ${field('History limit', `<input type="number" id="g-limit" min="10" max="2000" value="${s.general.historyLimit}" style="width:90px" />`)}
-        <div class="field">
-          <label>Reset</label>
-          <div class="control">
-            <button class="btn danger" id="reset-settings">Restore defaults</button>
-            <button class="btn ghost" id="quit-app">Quit NanoCapture</button>
+      ${group('after', [
+        panel([
+          toggle('copy-clip', 'Copy to clipboard', 'The image is ready to paste straight away.', s.afterCapture.copyToClipboard),
+          toggle('save-file', 'Save to a file', 'Written to the save folder.', s.afterCapture.saveToFile),
+          toggle('upload-auto', 'Upload it', 'Sends it to the destination chosen under Upload and copies the link.', s.afterCapture.upload),
+        ], 'Where it goes'),
+        panel([
+          toggle('auto-redact', 'Hide secrets', 'Before anything is copied or saved, covers email addresses, API keys, tokens, card numbers, IP addresses and anything labelled as a password. Adds about a second.', s.afterCapture.autoRedact),
+        ], 'Privacy'),
+        panel([
+          toggle('notify', 'Show a confirmation card', 'With an Edit button, for five seconds.', s.afterCapture.showNotification),
+          toggle('sound', 'Play a sound', '', s.afterCapture.playSound),
+          toggle('open-editor', 'Always open the editor', 'Otherwise it opens only when the Edit button is used.', s.afterCapture.openEditor),
+        ], 'What you see and hear'),
+      ])}
+
+      ${group('region', [
+        panel([
+          toggle('r-magnifier', 'Pixel magnifier', 'A zoomed view around the cursor, for exact edges.', s.region.showMagnifier),
+          toggle('r-crosshair', 'Crosshair guides', 'Lines across the screen through the cursor.', s.region.showCrosshair),
+          toggle('r-info', 'Readout', 'Position, size and the colour under the cursor.', s.region.showInfo),
+          toggle('r-windows', 'Detect windows', 'Highlights the window under the cursor so one click selects it.', s.region.detectWindows),
+        ], 'While selecting'),
+        panel([
+          toggle('r-confirm', 'Capture on release', 'Takes the capture as soon as the mouse is let go, with no adjusting first.', s.region.confirmOnRelease),
+          toggle('r-instant', 'Stay ready between captures', 'Only matters when the fast capture helper cannot run: keeps the fallback screen grabber open for 30 seconds so the next capture is instant.', s.region.instantCapture),
+          row('Dim strength', 'How dark everything outside the selection gets.', `
+            <input type="range" id="r-dim" min="0" max="0.85" step="0.05" value="${s.region.dimOpacity}" />
+            <span class="value" id="r-dim-value">${Math.round(s.region.dimOpacity * 100)}%</span>`),
+        ], 'Behaviour'),
+        panel([
+          row('Countdown', 'How long a timed capture waits, to open a menu or hover something first.', `
+            <input type="range" id="r-delay" min="1" max="15" step="1" value="${s.delaySeconds}" />
+            <span class="value" id="r-delay-value">${s.delaySeconds}s</span>`),
+        ], 'Timed capture'),
+      ])}
+
+      ${group('recording', [
+        panel([
+          row('Format', 'MP4 is small and sharp. GIF plays anywhere, even where video does not, but is larger.', `
+            <div class="seg" id="rec-format">
+              <button data-value="mp4">MP4</button>
+              <button data-value="gif">GIF</button>
+            </div>`),
+          row('MP4 frame rate', '', `
+            <div class="seg" id="rec-fps">
+              <button data-value="24">24</button>
+              <button data-value="30">30</button>
+              <button data-value="60">60</button>
+            </div>`),
+          row('GIF frame rate', 'Lower makes smaller files.', `
+            <div class="seg" id="rec-gif-fps">
+              <button data-value="10">10</button>
+              <button data-value="15">15</button>
+              <button data-value="20">20</button>
+            </div>`),
+        ]),
+        panel([
+          toggle('rec-copy', 'Copy the file when done', 'Paste it straight into a chat or an email as an attachment.', s.recording.copyFile),
+        ]),
+      ])}
+
+      ${group('upload', [
+        panel([
+          row('Destination', '<span id="up-hint"></span>', `<select id="up-dest"></select>`),
+          toggle('up-copy', 'Copy the link', 'Puts the link on the clipboard instead of the picture.', s.upload.copyLink),
+        ]),
+        panel([
+          `<div class="row stack">
+            ${rowText('Custom uploaders', 'ShareX .sxcu files: your own server, an image host with a key, a company endpoint.')}
+            <div class="uploaders" id="up-list"></div>
+            <div><button class="btn" id="up-import">Import .sxcu</button></div>
+          </div>`,
+        ], 'From ShareX'),
+      ])}
+
+      ${group('appearance', [
+        panel([
+          toggle('a-system', 'Use the Windows accent colour', 'Follows the colour chosen in Windows settings.', s.appearance.useSystemAccent),
+          row('Accent colour', '<span id="a-accent-hint"></span>', `
+            <input type="color" id="a-accent" value="${s.appearance.accentColor}" ${s.appearance.useSystemAccent ? 'disabled' : ''} />`),
+        ]),
+      ])}
+
+      ${group('hotkeys', [
+        `<div class="callout" id="hotkey-callout" hidden>
+          <p id="hotkey-status"></p>
+          <div id="fix-printscreen-row" hidden>
+            <button class="btn" id="fix-printscreen">Open Windows keyboard settings</button>
+            <p class="hint">Turn off "Use the Print screen key to open screen capture", then come back here.</p>
           </div>
-        </div>
-      </section>
+        </div>`,
+        panel(
+          Object.entries(HOTKEY_LABELS).map(([key, label]) =>
+            row(label, '', `
+              <input type="text" class="hotkey-input" data-hotkey="${key}" value="${escapeHtml(s.hotkeys[key])}" placeholder="Not set" readonly />
+              <button class="icon-btn" data-clear-hotkey="${key}" title="Clear">${icon('close', 14)}</button>`,
+              '', `data-hotkey-row="${key}"`),
+          ),
+        ),
+      ])}
+
+      ${group('general', [
+        panel([
+          toggle('g-startup', 'Start with Windows', '', s.general.launchOnStartup),
+          toggle('g-minimized', 'Start minimised to the tray', 'Opens without showing this window.', s.general.startMinimized),
+          toggle('g-tray', 'Close button hides to the tray', 'Snapture keeps running, and its hotkeys keep working.', s.general.closeToTray),
+        ], 'Startup and tray'),
+        panel([
+          row('History limit', 'How many captures the library remembers.', `
+            <input type="number" id="g-limit" min="10" max="2000" value="${s.general.historyLimit}" />`),
+          toggle('g-index', 'Make captures searchable', 'Reads the text in each capture in the background, so the library can find it by what was on screen.', s.general.indexText),
+        ], 'Library'),
+        panel([
+          row('Restore defaults', 'Puts every setting back the way it shipped.', `
+            <button class="btn danger" id="reset-settings">Restore</button>`),
+          row('Quit Snapture', 'Stops the app and releases its hotkeys.', `
+            <button class="btn" id="quit-app">Quit</button>`),
+        ], 'App'),
+      ])}
     </div>`;
 
   wireSettings();
+  showView(view);
+  reportHotkeyProblems();
 }
 
-function field(label, control) {
-  return `<div class="field"><label>${label}</label><div class="control">${control}</div></div>`;
+function group(id, parts) {
+  return `<section class="group" data-section="${id}">
+    <header class="group-head"><p>${SECTIONS[id].blurb}</p></header>
+    ${parts.join('')}
+  </section>`;
 }
 
-function checkbox(id, label, checked) {
-  return `<div class="field"><label>${label}</label><div class="control">
-    <input type="checkbox" id="${id}" ${checked ? 'checked' : ''} /></div></div>`;
+function panel(rows, title = '') {
+  return `${title ? `<div class="panel-title">${title}</div>` : ''}<div class="panel">${rows.join('')}</div>`;
+}
+
+function rowText(title, desc) {
+  return `<div class="row-text"><span class="row-title">${title}</span><span class="row-desc">${desc}</span></div>`;
+}
+
+function row(title, desc, control, cls = '', attrs = '') {
+  return `<div class="row ${cls}" ${attrs}>${rowText(title, desc)}<div class="row-control">${control}</div></div>`;
+}
+
+function toggle(id, title, desc, checked) {
+  return `<label class="row">${rowText(title, desc)}
+    <input type="checkbox" class="switch" id="${id}" ${checked ? 'checked' : ''} /></label>`;
 }
 
 async function patch(partial) {
-  const result = await window.nano.settings.set(partial);
+  const result = await window.snapture.settings.set(partial);
   settings = result.settings;
   paintHotkeyHints();
   return result;
@@ -302,27 +903,98 @@ async function patch(partial) {
 
 function wireSettings() {
   el('pick-folder').onclick = async () => {
-    const folder = await window.nano.settings.chooseFolder();
+    const folder = await window.snapture.settings.chooseFolder();
     if (folder) {
       settings.saveFolder = folder;
       el('save-folder').value = folder;
     }
   };
-  el('pattern').onchange = (event) => patch({ fileNamePattern: event.target.value });
-  el('format').onchange = (event) => patch({ imageFormat: event.target.value });
+
+  const pattern = el('pattern');
+  const paintExample = () => {
+    el('pattern-example').textContent = patternExample(pattern.value, settings.imageFormat);
+  };
+  // A field that has never been clicked in reports its caret at the start; a
+  // token added from there belongs at the end.
+  pattern.setSelectionRange(pattern.value.length, pattern.value.length);
+  pattern.oninput = paintExample;
+  pattern.onchange = () => patch({ fileNamePattern: pattern.value });
+  for (const token of settingsPanel.querySelectorAll('[data-token]')) {
+    token.onclick = () => {
+      pattern.setRangeText(token.dataset.token, pattern.selectionStart, pattern.selectionEnd, 'end');
+      pattern.focus();
+      paintExample();
+      patch({ fileNamePattern: pattern.value });
+    };
+  }
+
+  const paintFormat = () => {
+    for (const button of el('format').children) {
+      button.classList.toggle('active', button.dataset.value === settings.imageFormat);
+    }
+    el('quality-row').hidden = settings.imageFormat !== 'jpg';
+    el('webp-quality-row').hidden = settings.imageFormat !== 'webp';
+    el('format-hint').textContent = FORMAT_HINTS[settings.imageFormat] ?? FORMAT_HINTS.png;
+    paintExample();
+  };
+  for (const button of el('format').children) {
+    button.onclick = async () => {
+      await patch({ imageFormat: button.dataset.value });
+      paintFormat();
+    };
+  }
+  paintFormat();
+  const paintQuality = () => (el('quality-value').textContent = `${el('quality').value}%`);
+  el('quality').oninput = paintQuality;
   el('quality').onchange = (event) => patch({ jpegQuality: Number(event.target.value) });
+  paintQuality();
+  const paintWebpQuality = () => {
+    const value = Number(el('webp-quality').value);
+    el('webp-quality-value').textContent = value === 100 ? 'Lossless' : `${value}%`;
+  };
+  el('webp-quality').oninput = paintWebpQuality;
+  el('webp-quality').onchange = (event) => patch({ webpQuality: Number(event.target.value) });
+  paintWebpQuality();
 
   bindCheck('open-editor', (value) => patch({ afterCapture: { openEditor: value } }));
   bindCheck('copy-clip', (value) => patch({ afterCapture: { copyToClipboard: value } }));
   bindCheck('save-file', (value) => patch({ afterCapture: { saveToFile: value } }));
   bindCheck('notify', (value) => patch({ afterCapture: { showNotification: value } }));
   bindCheck('sound', (value) => patch({ afterCapture: { playSound: value } }));
+  bindCheck('auto-redact', (value) => patch({ afterCapture: { autoRedact: value } }));
+  bindCheck('upload-auto', async (value) => {
+    await patch({ afterCapture: { upload: value } });
+    if (value && settings.upload.destination === 'none') snack('Choose a destination under Upload');
+  });
+  el('r-delay').oninput = (event) => (el('r-delay-value').textContent = `${event.target.value}s`);
+  el('r-delay').onchange = (event) => patch({ delaySeconds: Number(event.target.value) });
+
+  segmented('rec-format', () => settings.recording.format, (value) => patch({ recording: { format: value } }));
+  segmented('rec-fps', () => String(settings.recording.fps), (value) => patch({ recording: { fps: Number(value) } }));
+  segmented('rec-gif-fps', () => String(settings.recording.gifFps), (value) => patch({ recording: { gifFps: Number(value) } }));
+  bindCheck('rec-copy', (value) => patch({ recording: { copyFile: value } }));
+
+  bindCheck('up-copy', (value) => patch({ upload: { copyLink: value } }));
+  el('up-dest').onchange = async (event) => {
+    await patch({ upload: { destination: event.target.value } });
+    paintUploads();
+  };
+  el('up-import').onclick = async () => {
+    const result = await window.snapture.upload.importFiles();
+    if (!result) return;
+    settings = result.settings;
+    await paintUploads();
+    if (result.errors.length) snack(`Could not import ${result.errors.join('; ')}`);
+    else snack(`Imported ${plural(result.added.length, 'uploader')}`);
+  };
+  paintUploads();
 
   bindCheck('r-magnifier', (value) => patch({ region: { showMagnifier: value } }));
   bindCheck('r-crosshair', (value) => patch({ region: { showCrosshair: value } }));
   bindCheck('r-info', (value) => patch({ region: { showInfo: value } }));
   bindCheck('r-windows', (value) => patch({ region: { detectWindows: value } }));
   bindCheck('r-confirm', (value) => patch({ region: { confirmOnRelease: value } }));
+  bindCheck('r-instant', (value) => patch({ region: { instantCapture: value } }));
   el('r-dim').oninput = (event) => {
     el('r-dim-value').textContent = `${Math.round(event.target.value * 100)}%`;
   };
@@ -339,18 +1011,76 @@ function wireSettings() {
   bindCheck('g-minimized', (value) => patch({ general: { startMinimized: value } }));
   bindCheck('g-tray', (value) => patch({ general: { closeToTray: value } }));
   el('g-limit').onchange = (event) => patch({ general: { historyLimit: Number(event.target.value) } });
+  bindCheck('g-index', (value) => patch({ general: { indexText: value } }));
 
-  el('reset-settings').onclick = async () => {
-    const result = await window.nano.settings.reset();
+  // Restoring throws away everything set here, so it takes a second click.
+  const reset = el('reset-settings');
+  let armed = null;
+  reset.onclick = async () => {
+    if (!armed) {
+      reset.textContent = 'Click again to restore';
+      armed = setTimeout(() => {
+        armed = null;
+        reset.textContent = 'Restore';
+      }, 3000);
+      return;
+    }
+    clearTimeout(armed);
+    const result = await window.snapture.settings.reset();
     settings = result.settings;
     paintHotkeyHints();
     renderSettings();
+    snack('Settings restored');
   };
-  el('quit-app').onclick = () => window.nano.app.quit();
-  const fix = el('fix-printscreen');
-  if (fix) fix.onclick = () => window.nano.system.openPrintScreenSettings();
+  el('quit-app').onclick = () => window.snapture.app.quit();
+  el('fix-printscreen').onclick = () => window.snapture.system.openPrintScreenSettings();
 
   wireHotkeyInputs();
+}
+
+// A row of buttons where one is chosen.
+function segmented(id, current, choose) {
+  const seg = el(id);
+  const paint = () => {
+    for (const button of seg.children) button.classList.toggle('active', button.dataset.value === current());
+  };
+  for (const button of seg.children) {
+    button.onclick = async () => {
+      await choose(button.dataset.value);
+      paint();
+    };
+  }
+  paint();
+}
+
+const UPLOAD_HINTS = {
+  none: 'Captures stay on this computer.',
+  catbox: 'catbox.moe keeps files for good. Anyone with the link can see it.',
+  litterbox: 'Deleted after three days. Anyone with the link can see it until then.',
+};
+
+async function paintUploads() {
+  const destinations = await window.snapture.upload.destinations();
+  const current = settings.upload.destination;
+  el('up-dest').innerHTML = [{ id: 'none', name: 'Nowhere (off)' }, ...destinations]
+    .map((d) => `<option value="${escapeHtml(d.id)}" ${d.id === current ? 'selected' : ''}>${escapeHtml(d.name)}</option>`)
+    .join('');
+  el('up-hint').textContent = UPLOAD_HINTS[current] ?? 'An uploader imported from ShareX.';
+  const custom = destinations.filter((d) => !d.builtIn);
+  el('up-list').innerHTML = custom.length
+    ? custom
+        .map(
+          (d) => `<div class="uploader"><span>${escapeHtml(d.name)}</span>
+            <button class="icon-btn" data-remove-uploader="${escapeHtml(d.id)}" title="Remove">${icon('close', 14)}</button></div>`,
+        )
+        .join('')
+    : '<span class="row-desc">None yet.</span>';
+  for (const button of el('up-list').querySelectorAll('[data-remove-uploader]')) {
+    button.onclick = async () => {
+      settings = await window.snapture.upload.remove(button.dataset.removeUploader);
+      paintUploads();
+    };
+  }
 }
 
 function bindCheck(id, handler) {
@@ -378,12 +1108,10 @@ function wireHotkeyInputs() {
       if (MODIFIER_KEYS.has(event.key)) return;
       const accelerator = acceleratorFrom(event);
       if (!accelerator) return;
-      const result = await patch({ hotkeys: { [input.dataset.hotkey]: accelerator } });
+      await patch({ hotkeys: { [input.dataset.hotkey]: accelerator } });
       input.value = accelerator;
       input.blur();
-      el('hotkey-status').textContent = result.failedHotkeys?.includes(accelerator)
-        ? `Windows would not give us ${accelerator} - it is probably taken by another app.`
-        : '';
+      reportHotkeyProblems();
     });
   }
 
@@ -393,6 +1121,7 @@ function wireHotkeyInputs() {
       await patch({ hotkeys: { [key]: '' } });
       const input = settingsPanel.querySelector(`[data-hotkey="${key}"]`);
       if (input) input.value = '';
+      reportHotkeyProblems();
     };
   }
 }

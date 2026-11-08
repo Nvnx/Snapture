@@ -1,9 +1,9 @@
 # Reproducible build environment for the Windows installer.
 #
-# NanoCapture itself cannot run in a container: it needs the real Windows
+# Snapture itself cannot run in a container: it needs the real Windows
 # desktop for screen pixels, global hotkeys, the clipboard and the tray. What
 # this image gives you is a pinned toolchain (Node + electron-builder + Wine)
-# that turns the source into dist_electron/NanoCapture Setup x.y.z.exe without
+# that turns the source into dist_electron/Snapture Setup x.y.z.exe without
 # depending on whatever happens to be installed on the host.
 FROM electronuserland/builder:wine
 

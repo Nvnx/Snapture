@@ -38,6 +38,20 @@ const TOOLS = [
   { id: 'crop', icon: 'crop', label: 'Crop', key: 'r' },
 ];
 
+// Backgrounds for the backdrop: two-stop diagonal gradients, plus none at all
+// (a transparent PNG with the shadow still under the picture).
+const BACKDROPS = {
+  ocean: ['#4facfe', '#00d4fe'],
+  dusk: ['#7f5af0', '#ff6ec7'],
+  sunset: ['#fa709a', '#fee140'],
+  mint: ['#43e97b', '#38f9d7'],
+  peach: ['#ffecd2', '#fcb69f'],
+  slate: ['#e2e8f0', '#94a3b8'],
+  night: ['#1f2937', '#4b5563'],
+  ink: ['#0b0d10', '#0b0d10'],
+  none: null,
+};
+
 const PALETTE = [
   '#ff3b30',
   '#ff9500',
@@ -64,6 +78,10 @@ const state = {
   counter: 1,
   meta: {},
   editing: null,
+  // The backdrop: see BACKDROPS. Painted by CSS while editing, for real on export.
+  frame: { enabled: false, background: 'ocean', padding: 56, radius: 12, shadow: true },
+  // The property row shows the backdrop's controls instead of the tool's.
+  panel: null,
   style: {
     stroke: '#ff3b30',
     fill: 'transparent',
@@ -106,7 +124,7 @@ async function init() {
   wireCanvas();
   wireKeyboard();
 
-  const payload = await window.nano.payload();
+  const payload = await window.snapture.payload();
   if (!payload) {
     el('readout-size').textContent = 'No capture loaded';
     return;
@@ -121,11 +139,13 @@ async function init() {
     amount: payload.settings?.blurRadius ?? 12,
   });
   state.meta = payload.meta ?? {};
+  Object.assign(state.frame, payload.settings?.frame ?? {});
 
   state.source = await bitmapFromTransfer(payload);
   state.crop = { x: 0, y: 0, w: state.source.width, h: state.source.height };
 
   renderProps();
+  syncFrameButton();
   updateHistoryButtons();
   layout();
   await fitWindowToImage();
@@ -159,17 +179,23 @@ function wireChrome() {
   el('undo').innerHTML = icon('undo', 15);
   el('redo').innerHTML = icon('redo', 15);
   el('act-copy').innerHTML = icon('copy', 15);
+  el('act-pin').innerHTML = icon('float', 15);
+  el('act-redact').innerHTML = icon('shield', 15);
+  el('act-frame').innerHTML = icon('frame', 15);
   el('act-saveas').innerHTML = icon('save', 15);
   el('act-print').innerHTML = icon('print', 15);
   el('act-done').innerHTML = `${icon('check', 15)}<span>Done</span>`;
 
-  el('win-min').onclick = () => window.nano.window.minimize();
+  el('win-min').onclick = () => window.snapture.window.minimize();
   el('win-close').onclick = () => window.close();
   el('undo').onclick = undo;
   el('redo').onclick = redo;
   el('act-copy').onclick = copyToClipboard;
+  el('act-pin').onclick = () => window.snapture.editor.pin(exportDataURL());
+  el('act-redact').onclick = redactSecrets;
+  el('act-frame').onclick = toggleFramePanel;
   el('act-saveas').onclick = saveAs;
-  el('act-print').onclick = () => window.nano.editor.print(exportDataURL());
+  el('act-print').onclick = () => window.snapture.editor.print(exportDataURL());
   el('act-done').onclick = finish;
 
   window.addEventListener('resize', () => {
@@ -186,11 +212,15 @@ function viewScale() {
   return state.zoom / dpr;
 }
 
+// How much the backdrop adds on every side, in image pixels.
+const framePad = () => (state.frame.enabled ? state.frame.padding : 0);
+
 function fitToWindow() {
   if (!state.source) return;
   const availableW = stageWrap.clientWidth;
   const availableH = stageWrap.clientHeight;
-  const ratio = Math.min(availableW / (state.crop.w / dpr), availableH / (state.crop.h / dpr), 1);
+  const pad = framePad() * 2;
+  const ratio = Math.min(availableW / ((state.crop.w + pad) / dpr), availableH / ((state.crop.h + pad) / dpr), 1);
   state.zoom = Math.max(0.05, ratio);
   state.fitted = true;
   layout();
@@ -217,9 +247,9 @@ async function fitWindowToImage(reset = true) {
 
   const chrome = chromeHeight();
   reportedChrome = chrome;
-  const applied = await window.nano.editor.fitWindow({
-    imageWidth: Math.round(state.crop.w / dpr),
-    imageHeight: Math.round(state.crop.h / dpr),
+  const applied = await window.snapture.editor.fitWindow({
+    imageWidth: Math.round((state.crop.w + framePad() * 2) / dpr),
+    imageHeight: Math.round((state.crop.h + framePad() * 2) / dpr),
     chromeHeight: chrome,
   });
   if (!applied) return;
@@ -243,7 +273,9 @@ function layout() {
   canvas.style.height = `${cssH}px`;
   canvas.width = Math.round(cssW * dpr);
   canvas.height = Math.round(cssH * dpr);
-  el('readout-size').textContent = `${state.crop.w} x ${state.crop.h} - ${Math.round(state.zoom * 100)}%`;
+  const pad = framePad() * 2;
+  el('readout-size').textContent = `${state.crop.w + pad} x ${state.crop.h + pad} - ${Math.round(state.zoom * 100)}%`;
+  paintBackdrop(scale);
   positionTextInput();
   invalidate(false);
 }
@@ -404,6 +436,8 @@ function updateHistoryButtons() {
 
 function setTool(id) {
   commitTextEdit();
+  state.panel = null;
+  syncFrameButton();
   if (id !== 'crop') state.drag = null;
   state.tool = id;
   if (id !== 'select') state.selected = null;
@@ -453,7 +487,9 @@ function renderProps() {
   const toggle = (label, key) =>
     `<label class="prop toggle"><input type="checkbox" data-key="${key}" ${style[key] ? 'checked' : ''} />${label}</label>`;
 
-  if (tool === 'select' && !state.selected) {
+  if (state.panel === 'frame') {
+    parts.push(frameProps());
+  } else if (tool === 'select' && !state.selected) {
     parts.push('<div class="prop note">Pick a tool, or click a shape to edit it</div>');
   } else if (tool === 'blur' || tool === 'pixelate') {
     parts.push(slider(tool === 'blur' ? 'Strength' : 'Block size', 'amount', 2, 60, 1, 'px'));
@@ -497,7 +533,41 @@ function renderProps() {
   wireProps();
 }
 
+function frameProps() {
+  const f = state.frame;
+  const swatches = Object.entries(BACKDROPS)
+    .map(
+      ([id, stops]) =>
+        `<i class="backdrop-swatch${stops ? '' : ' clear'}${f.background === id ? ' active' : ''}" data-backdrop="${id}" title="${id === 'none' ? 'Transparent' : id}" style="${stops ? `background:${cssGradient(stops)}` : ''}"></i>`,
+    )
+    .join('');
+  return `
+    <label class="prop toggle"><input type="checkbox" data-frame="enabled" ${f.enabled ? 'checked' : ''} />Backdrop</label>
+    <div class="prop"><div class="backdrops">${swatches}</div></div>
+    <div class="prop"><label>Padding</label>
+      <input type="range" data-frame="padding" min="8" max="200" step="2" value="${f.padding}" /><span class="value">${f.padding}px</span></div>
+    <div class="prop"><label>Corners</label>
+      <input type="range" data-frame="radius" min="0" max="40" step="1" value="${f.radius}" /><span class="value">${f.radius}px</span></div>
+    <label class="prop toggle"><input type="checkbox" data-frame="shadow" ${f.shadow ? 'checked' : ''} />Shadow</label>`;
+}
+
 function wireProps() {
+  propsBar.querySelectorAll('[data-backdrop]').forEach((swatch) => {
+    swatch.addEventListener('click', () => setFrame({ background: swatch.dataset.backdrop, enabled: true }));
+  });
+  propsBar.querySelectorAll('input[data-frame]').forEach((input) => {
+    const key = input.dataset.frame;
+    if (input.type === 'checkbox') {
+      input.addEventListener('change', () => setFrame({ [key]: input.checked }));
+      return;
+    }
+    input.addEventListener('input', () => {
+      input.nextElementSibling.textContent = `${input.value}px`;
+      setFrame({ [key]: Number(input.value), enabled: true }, { quiet: true });
+    });
+    input.addEventListener('change', () => setFrame({}, { refit: true }));
+  });
+
   propsBar.querySelectorAll('.swatch').forEach((swatch) => {
     swatch.addEventListener('click', () => {
       const key = swatch.parentElement.dataset.key;
@@ -564,6 +634,12 @@ function wireCanvas() {
 function onMouseDown(event) {
   if (event.button !== 0) return;
   commitTextEdit();
+  // Back to the picture: the backdrop's controls give way to the tool's.
+  if (state.panel) {
+    state.panel = null;
+    syncFrameButton();
+    renderProps();
+  }
   const pt = toImage(event);
   const unit = 1 / viewScale();
 
@@ -888,25 +964,186 @@ function nudge(dx, dy) {
 
 /* ---------------------------------------------------------------- output */
 
-function exportDataURL() {
+// The picture as it will leave the editor: the scene, inside its backdrop when
+// there is one.
+function exportCanvas() {
   if (sceneDirty) renderSceneCanvas();
-  return scene.toDataURL('image/png');
+  if (!state.frame.enabled) return scene;
+  const { padding, radius, shadow, background } = state.frame;
+  const out = document.createElement('canvas');
+  out.width = scene.width + padding * 2;
+  out.height = scene.height + padding * 2;
+  const c = out.getContext('2d');
+  const stops = BACKDROPS[background];
+  if (stops) {
+    const gradient = c.createLinearGradient(0, 0, out.width, out.height);
+    gradient.addColorStop(0, stops[0]);
+    gradient.addColorStop(1, stops[1]);
+    c.fillStyle = gradient;
+    c.fillRect(0, 0, out.width, out.height);
+  }
+  const path = new Path2D();
+  path.roundRect(padding, padding, scene.width, scene.height, radius);
+  if (shadow) {
+    c.save();
+    Object.assign(c, shadowFor(padding));
+    c.fillStyle = '#000';
+    c.fill(path);
+    c.restore();
+  }
+  c.save();
+  c.clip(path);
+  c.drawImage(scene, padding, padding);
+  c.restore();
+  return out;
+}
+
+// One shadow, used by both the preview (CSS) and the export (canvas), so what
+// is seen is what is saved. A canvas blur and a CSS blur of the same number
+// come out alike.
+function shadowFor(padding) {
+  return {
+    shadowColor: 'rgba(0, 0, 0, 0.42)',
+    shadowBlur: Math.round(Math.min(64, padding * 0.7)),
+    shadowOffsetX: 0,
+    shadowOffsetY: Math.round(Math.min(24, padding * 0.22)),
+  };
+}
+
+function exportDataURL() {
+  return exportCanvas().toDataURL('image/png');
+}
+
+/* ------------------------------------------------------------- backdrop */
+
+const cssGradient = (stops) => `linear-gradient(to bottom right, ${stops[0]}, ${stops[1]})`;
+
+function paintBackdrop(scale) {
+  const backdrop = el('backdrop');
+  const f = state.frame;
+  backdrop.classList.toggle('on', f.enabled);
+  if (!f.enabled) {
+    backdrop.style.padding = '';
+    backdrop.style.background = '';
+    holder.style.borderRadius = '';
+    holder.style.boxShadow = '';
+    return;
+  }
+  const stops = BACKDROPS[f.background];
+  backdrop.style.padding = `${f.padding * scale}px`;
+  backdrop.style.background = stops
+    ? cssGradient(stops)
+    : 'repeating-conic-gradient(#2a2e36 0% 25%, #1d2026 0% 50%) 0 0 / 16px 16px';
+  holder.style.borderRadius = `${f.radius * scale}px`;
+  const s = shadowFor(f.padding);
+  holder.style.boxShadow = f.shadow
+    ? `0 ${s.shadowOffsetY * scale}px ${s.shadowBlur * scale}px ${s.shadowColor}`
+    : 'none';
+}
+
+let frameSave = 0;
+
+// `quiet` is for a slider still being dragged: repaint, but leave the window
+// alone until it is let go.
+function setFrame(patch, { quiet = false, refit = false } = {}) {
+  const before = state.frame.enabled;
+  Object.assign(state.frame, patch);
+  syncFrameButton();
+  if (!quiet) renderProps();
+  if (before !== state.frame.enabled || refit) fitWindowToImage();
+  else layout();
+  // Remembered at once, except while a slider is being dragged: the editor can
+  // be closed a moment after the last change.
+  clearTimeout(frameSave);
+  const save = () => window.snapture.editor.saveFrame({ ...state.frame });
+  if (quiet) frameSave = setTimeout(save, 400);
+  else save();
+}
+
+function toggleFramePanel() {
+  commitTextEdit();
+  if (state.panel === 'frame') {
+    state.panel = null;
+    renderProps();
+    syncFrameButton();
+    return;
+  }
+  state.panel = 'frame';
+  state.selected = null;
+  if (!state.frame.enabled) return setFrame({ enabled: true });
+  syncFrameButton();
+  renderProps();
+  invalidate(false);
+}
+
+function syncFrameButton() {
+  el('act-frame').classList.toggle('active', state.panel === 'frame');
+  el('act-frame').classList.toggle('on', state.frame.enabled && state.panel !== 'frame');
+}
+
+/* ---------------------------------------------------------- hide secrets */
+
+let redacting = false;
+
+// Reads the picture with the OCR engine and covers whatever looks like a
+// secret with solid bars. They are ordinary rectangles: move one, delete one,
+// or undo the lot with a single Ctrl+Z.
+async function redactSecrets() {
+  if (redacting || !state.source) return;
+  redacting = true;
+  const button = el('act-redact');
+  button.disabled = true;
+  try {
+    if (sceneDirty) renderSceneCanvas();
+    const { boxes, error } = await window.snapture.editor.findSensitive(scene.toDataURL('image/png'));
+    if (error) return toastIn(button, 'No OCR');
+    if (!boxes?.length) return toastIn(button, 'None found');
+    commit();
+    for (const box of boxes) {
+      state.objects.push(
+        createObject('rect', { ...state.style, fill: '#1c1c1e', stroke: 'transparent', width: 0, radius: 3, opacity: 1, shadow: false }, {
+          x: box.x,
+          y: box.y,
+          w: box.width,
+          h: box.height,
+          redaction: box.kind,
+        }),
+      );
+    }
+    invalidate();
+    toastIn(button, `${boxes.length} hidden`);
+  } finally {
+    redacting = false;
+    button.disabled = false;
+  }
+}
+
+// A word next to a dock button that says how it went.
+function toastIn(button, text) {
+  const tip = document.createElement('span');
+  tip.className = 'dock-tip';
+  tip.textContent = text;
+  document.body.appendChild(tip);
+  const rect = button.getBoundingClientRect();
+  tip.style.left = `${rect.left + rect.width / 2}px`;
+  tip.style.top = `${rect.bottom + 6}px`;
+  setTimeout(() => tip.remove(), 1600);
 }
 
 async function copyToClipboard() {
-  await window.nano.editor.copy(exportDataURL());
+  await window.snapture.editor.copy(exportDataURL());
   flash(el('act-copy'), 'Copied');
 }
 
 async function saveAs() {
-  const filePath = await window.nano.editor.saveAs({ dataURL: exportDataURL(), meta: state.meta });
+  const filePath = await window.snapture.editor.saveAs({ dataURL: exportDataURL(), meta: state.meta });
   if (filePath) flash(el('act-saveas'), 'Saved');
 }
 
 function finish() {
-  window.nano.editor.complete({
+  window.snapture.editor.complete({
     dataURL: exportDataURL(),
-    meta: { ...state.meta, width: state.crop.w, height: state.crop.h },
+    meta: { ...state.meta, width: state.crop.w + framePad() * 2, height: state.crop.h + framePad() * 2 },
   });
 }
 
@@ -982,6 +1219,8 @@ function wireKeyboard() {
     }
 
     if (event.ctrlKey || event.altKey) return;
+    if (key === 'h') return redactSecrets();
+    if (key === 'f') return toggleFramePanel();
     const tool = TOOLS.find((item) => item.key === key);
     if (tool) setTool(tool.id);
   });

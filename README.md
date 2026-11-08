@@ -1,4 +1,4 @@
-# NanoCapture
+# Snapture
 
 A ShareX-style screen capture and annotation tool for Windows, without the bloat.
 Electron shell, vanilla JS renderers, no UI framework — the whole front end is
@@ -14,6 +14,9 @@ about 50 KB of JavaScript.
 | Capture entire screen | `Ctrl+PrintScreen` |
 | Capture active window | `Alt+PrintScreen` |
 | Capture last region again | `Ctrl+Shift+PrintScreen` |
+| Record screen (press again to stop) | `Shift+PrintScreen` |
+| Scrolling capture | not set |
+| Timed capture | not set |
 
 The region selector freezes every monitor into one overlay and gives you the
 things ShareX gives you:
@@ -67,11 +70,94 @@ the clipboard, written to disk and added to the library. The editor is not part
 of that path; it opens only when asked for, and closing it never loses a capture.
 Finishing in the editor rewrites that same file and library entry instead of
 piling up duplicates. Files are named with a pattern (`%Y-%M-%D_%h-%m-%s`,
-`%width`, `%height`, `%rn`, `%un`, …).
+`%width`, `%height`, `%rn`, `%un`, …) and saved as PNG, JPEG or WebP.
+
+**Finishing a selection** — the overlay's toolbar has three buttons. **Extract**
+(`T`) reads the words in the selection with the OCR engine built into Windows
+and copies those instead of the picture. **Done** (`Enter`) runs the pipeline
+above, which copies and saves by default. **Edit** (`E`) goes straight into the
+editor. The keys still do more: `Ctrl+C` puts the picture on the clipboard and
+nothing else, and **Float** (`F`), **Scroll** (`S`) and **Record** (`R`) are
+below. Opened from the record or scrolling hotkey, the overlay adds a button for
+that action and makes it the one `Enter` takes.
+
+**Float on screen** — `F` on the overlay freezes the selection in place, on top
+of everything, exactly where it was taken (ShareX calls this "pin to screen").
+Drag it anywhere, scroll to zoom around the cursor, `Ctrl+scroll` to fade it,
+double-click or `Esc` to let it go. Right-click for copy, save, edit and opacity.
+Nothing is saved; it is a reference to keep in view while you work. Any capture
+in the library, or the picture in the editor, can be floated too.
+
+**Recording, with nothing to install** — `R` on the overlay records the
+selection as **MP4** (H.264) or **GIF**. There is no ffmpeg. MP4 is
+Chromium's own `MediaRecorder` working on the capture stream the overlay already
+knows how to open. GIF is encoded by the app on a worker thread, as the frames
+arrive:
+- each frame is cut down to the rectangle that changed, and unchanged pixels
+  inside it are transparent
+- a frame that changed nothing is not written; the one before stays up longer
+- frames with 256 colours or fewer keep their colours exactly, and the rest go
+  through median cut
+
+A small bar shows the time, with pause, stop and discard. Pressing the hotkey
+again also stops, and so does clicking the tray icon. The bar and the dashed
+outline round the area are kept out of the recording, even where they overlap
+it. When it stops, the file is saved, added to the library and put on the
+clipboard **as a file**, so it pastes into a chat as an attachment.
+
+**Scrolling capture** — `S` on the overlay scrolls the window under the
+selection with the mouse wheel. It grabs a frame after each step and stitches
+them into one tall picture by matching rows between frames. A sticky header or
+footer is recognised as fixed and appears once, and the scrollbar is left out of
+the matching. It stops at the bottom of the page, or when you press `Esc`.
+
+**Timed capture** — counts down on the confirmation card (3 seconds by default,
+1-15 in Settings), then captures a region, the screen or the active window.
+Clicking the card cancels it. The card itself never shows up in a capture.
+
+**Hide secrets** — the OCR engine already knows where every word is, so
+Snapture can find what should not leave your machine and cover it with a solid
+bar. It finds:
+- email addresses and phone numbers
+- IP addresses (not loopback)
+- card numbers that pass the Luhn check
+- API keys and tokens from OpenAI, Anthropic, Stripe, GitHub, AWS, Slack,
+  Google, GitLab and npm
+- JWTs, and any long random-looking token (git commit ids are left alone)
+- whatever follows `password:`, `secret=`, `api key:` and similar labels
+
+Press **H** (the shield) in the editor and the bars arrive as ordinary
+rectangles you can move, delete or undo in one go. Or turn on *Hide secrets* in
+Settings → After capture, and every capture is checked before it reaches the
+clipboard or the disk, which takes about a second. The bars are solid on
+purpose: pixelated or blurred text can often be reconstructed.
+
+**Backdrop** — `F` (the frame) in the editor puts the capture on a background:
+pick a gradient, a dark fill or transparent, and set the padding, the corner
+rounding and the drop shadow. You see it live while editing; it is only painted
+into the picture on export. The last choice is remembered for next time.
+
+**Upload and share links** — pick a destination in Settings → Upload and turn
+on *Upload it* under After capture. Every capture is then uploaded and its link
+put on the clipboard. Any capture in the library can also be uploaded from its
+right-click menu, which keeps the link and offers *Copy link* afterwards.
+[Catbox](https://catbox.moe) (kept for good) and Litterbox (three days) work
+without an account. You can also **import ShareX custom uploaders (`.sxcu`)**,
+so an existing ShareX setup works unchanged:
+- multipart, binary, form and JSON bodies
+- query parameters and headers
+- `{json:…}`, `{regex:…}`, `{header:…}`, `{response}`, `{filename}` and
+  `{random:…}`
+- the older `$json:…$` syntax
+- deletion URLs and custom error messages
 
 **Confirmation** — every capture answers back with a small card in the corner
 saying what actually happened ("Copied to clipboard - saved as ….png"), plus a
-short chime. Clicking the card reveals the file in Explorer. Both the card and
+short chime. The card stays for five seconds, longer while the pointer is on it,
+and carries an **Edit** button for the capture that turned out to need an arrow
+on it after all. Clicking the card itself reveals the file in Explorer, and
+**dragging its picture drags the file**: straight onto a chat, an upload box or
+a folder, without a paste in between. Both the card and
 the sound can be turned off in Settings. This is drawn by the app rather than
 handed to Windows: native toasts are silently dropped for apps without an
 installed Start Menu shortcut, so they cannot be relied on.
@@ -81,12 +167,27 @@ personalisation and re-reads it when it changes. Very dark or very pale accents
 are nudged into a legible range, and the text drawn on top of them flips between
 light and dark to stay readable. Settings can override it with a fixed colour.
 
-**Library** — the Captures tab keeps every shot with its thumbnail: copy it
-again, reopen it in the editor (edits go straight back into the same file),
-reveal it in Explorer, or delete it.
+**Library** — the Captures page keeps every shot with its thumbnail, grouped by
+day. Pointing at one brings up **pin** at its top left - a pinned capture is
+never dropped by the history limit - and **copy** and **edit** at its top right
+(edits go straight back into the same file). **Right-click** for the rest: show
+it in its folder, or delete it. Deleting asks first and sends the file to the
+Recycle Bin. A capture can also be dragged out of the window as a file. **All / Today / Yesterday** narrows the page to a day.
 
-**Everything else** — tray icon with the full capture menu, rebindable hotkeys,
-close-to-tray, start with Windows.
+**Search** — the library can be searched by what was on screen. Every capture
+has its text read in the background by the same Windows OCR engine as the
+overlay's Extract button, a moment after it is taken and several captures to a
+run; captures from before this was added are caught up on when the window is
+opened. Type in the search box (`Ctrl+F`) and each result shows the words that
+matched. File names are searched too. *Make captures searchable* in Settings
+turns the reading off.
+
+**The window** — one **New capture** button with the other kinds of capture
+behind its arrow, the library, and a single Settings entry whose groups are tabs
+across the top of the page.
+
+**Everything else** — tray icon with the full capture menu (it leads with *Stop
+recording* while one runs), rebindable hotkeys, close-to-tray, start with Windows.
 
 ## Running it
 
@@ -134,10 +235,17 @@ docker compose run --rm shell
 ```
 electron/
   main.cjs           app lifecycle, tray, hotkeys, IPC
-  preload.cjs        the contextBridge surface (window.nano)
+  preload.cjs        the contextBridge surface (window.snapture)
+  icon.png           app icon, generated from logo.png in the repo root
+  tray-on-*.png      tray glyphs for light and dark taskbars, 16/24/32px
   lib/
     capture.cjs      desktopCapturer, multi-monitor grabs, native-res cropping
-    winapi.cjs       window rectangles via PowerShell + user32/dwmapi
+    winapi.cjs       window rectangles via user32/dwmapi (self-built helper exe)
+    sources.cjs      capture source ids per monitor, looked up once and cached
+    png.cjs          PNG encoding on a worker thread (png-worker.cjs)
+    codec.cjs        WebP encoding and decoding, in a hidden page
+    ocr.cjs          text out of a capture, via Windows.Media.Ocr
+    indexer.cjs      reads every capture's text in the background, for search
     flow.cjs         capture orchestration and the after-capture pipeline
     tasks.cjs        filename patterns, saving, clipboard, notifications
     windows.cjs      window factory (main / region overlay / editor)
@@ -145,11 +253,20 @@ electron/
     history.cjs      capture history
     theme.cjs        Windows accent colour, watched for changes
     toast.cjs        the confirmation card window
+    pin.cjs          captures floating on screen
+    recorder.cjs     screen recording: the control bar, the outline, saving
+    gif-worker.cjs   the GIF encoder, on a worker thread
+    scroll.cjs       scrolling capture: the wheel helper and the stitcher
+    redact.cjs       finding secrets in a capture and covering them
+    uploader.cjs     uploads, and ShareX .sxcu custom uploaders
 src/
   main/              dashboard: history grid + settings
   region/            fullscreen region selector
   editor/            annotation editor (scene.js is the shape model + renderer)
   toast/             the capture confirmation card
+  pin/               a capture floating on screen
+  recorder/          the recording bar, which is also the recorder
+  codec/             the page codec.cjs hands WebP to; never shown
   shared/            theme, accent handling and inline icons
 ```
 
@@ -159,16 +276,111 @@ src/
   built-in Snipping Tool. When that happens the Settings tab says so and offers a
   button straight to *Settings → Accessibility → Keyboard*, where *"Use the Print
   screen key to open screen capture"* has to be turned off.
-- Window detection shells out to PowerShell, which costs about half a second.
-  That never blocks the overlay: the previous list is used immediately and the
-  fresh one is pushed in when it arrives.
+- Window detection runs a tiny helper exe, about 40ms a call. There are no
+  native modules: the helper is a scrap of C# that Windows' own compiler builds
+  into `%APPDATA%\snapture\bin` the first time the app runs. Until it exists,
+  or if policy will not let it run, PowerShell does the same job in about half a
+  second. Either way the overlay never waits: the previous list is used
+  immediately and the fresh one is pushed in when it arrives.
+- **Nothing is kept running that is not needed.** In the tray the app is the
+  browser process, the GPU process and the hidden overlay - measured at 4
+  processes and ~310MB of working set, against 6 and ~470MB when the main window
+  and the confirmation card were kept alive hidden. The main window is built
+  when opened and destroyed when closed; the card is built when a capture starts
+  and dropped a minute after the last one.
+- The PNG for the file on disk is encoded on a worker thread. `toPNG` is
+  synchronous and held the main process for ~120ms on a 2560x1440 capture; the
+  clipboard and the confirmation never waited on it, but the next hotkey did.
+  The filter for each row is chosen by counting rather than by trying them all,
+  which takes a monitor from ~215ms to ~65ms for files within 1.4% of the size,
+  and the thread is kept for a run of captures, since starting one costs ~90ms.
+- History and settings are written beside the old file and renamed over it. On
+  this machine overwriting the 2.4MB history in place held the main process for
+  ~155ms on every capture; this takes ~5ms off the main thread, and a crash part
+  way through can no longer leave a truncated library.
+- The overlay waits off every monitor rather than hidden, already composited at
+  the size of the desktop, and is moved into place once the frozen picture has
+  been presented. One capture is rehearsed out of sight at startup. Measured to
+  the first presented frame, the first capture after launch went from ~430ms to
+  170-270ms, and one after idling from 90-200ms to ~70ms, or ~26ms on warm
+  streams. Timing stops at a presented frame, not at the renderer saying it is
+  ready: on a window that has to be woken, those were 270ms apart.
+- The confirmation goes out before the clipboard is written, which is the one
+  slow step left on the main process: Electron's `clipboard.writeImage`, ~50ms.
+- **The first capture is as quick as the tenth.** A small helper process, started
+  with the app, copies the screen with a GDI `BitBlt` - what ShareX does - and
+  pipes the pixels straight into the overlay: 60-90ms from hotkey to overlay on a
+  three-monitor setup, where opening a screen-capture stream cold took 440-640ms
+  for the first capture after launch. `desktopCapturer.getSources` was measured
+  at 380-730ms there - and still ~300ms asking for no thumbnail at all, so the
+  cost is opening the capturers, not copying pixels. The helper is compiled on
+  first run by the C# compiler Windows already ships, sits idle at 0% CPU, and
+  takes full screen, active window and last region directly, in 50-80ms.
+- **No screen-capture streams are held open between captures.** Keeping them
+  warm saved a few milliseconds on the next capture, but every open and close
+  left the app ~210MB heavier and leaked capture threads (282 in the main
+  process after an hour). With the helper running, every capture goes through
+  it, cold, in 40-50ms, and the app drops back to its launch footprint
+  afterwards. Only a machine that will not build or run the helper falls back
+  to streams, and *Stay ready between captures* in Settings then keeps them
+  open for 30 seconds.
+- **The capture is of the moment the key went down.** If the overlay has not
+  started freezing the monitors within 40ms of the hotkey, or is not on screen
+  within 250ms, the main process takes its own picture there and then, and the
+  overlay uses it in place of its own, later one. Captures where that happened
+  are noted in `%APPDATA%\snapture\capture-timing.log`.
 - The overlay window is built once at launch and kept hidden between captures,
-  and screenshots cross to the renderer as raw pixels rather than PNG data URLs.
-  Both exist purely so the region selector appears instantly.
+  with background throttling disabled so its streams keep running while hidden.
+- **The overlay no longer sleeps waiting for the desktop to repaint.** Hiding our
+  own windows before a shot used to be followed by a flat 120ms sleep. Now the
+  overlay watches the streams for the monitors those windows were on and carries
+  on the moment two new frames land - roughly 30ms - with the old sleep left only
+  as a timeout. Trigger a capture with the app in the tray and there is nothing
+  to hide, so the wait is zero. Measured end to end under a software rasteriser,
+  overlay-on-screen went from 231ms to 51ms.
+  - The capture streams' video elements are deliberately kept out of the
+    document. A detached video still reports frames through
+    `requestVideoFrameCallback` within ~25ms; a composited one can stall until
+    the timeout, because the overlay window is hidden and nothing is drawing it.
+- Full screen, active window and last region are served out of the overlay's
+  streams too, without the overlay ever showing: one monitor is frozen and the
+  pixels handed straight back. Measured on three monitors, a full-screen capture
+  is ~110ms end to end with warm streams and ~500ms cold; last region is ~20ms.
+  Last region and active window are stitched from every monitor they touch.
+  If the overlay cannot answer, they fall back to opening a capturer per shot
+  through `desktopCapturer`, which is what they always used to do.
+- **WebP goes through a hidden page.** Electron's `nativeImage` reads and
+  writes PNG and JPEG only, but Chromium does both for WebP, so the pixels are
+  handed to a page that is never shown and the bytes come back: ~300ms for a
+  1600x1000 capture including starting the page, none of it on the main
+  process. The page is built when first needed and dropped after 30 idle
+  seconds; saving PNG or JPEG never starts it. If it cannot encode, the capture
+  is written as a PNG instead rather than lost.
+- **Lossless WebP is not the small option here.** Quality 100 is lossless, but
+  Chromium's lossless encoder is a quick one: on the four captures in
+  `example/` it came out 1.1 to 3.6 times the size of the PNG. At the default of
+  90 the same captures are 37% to 66% of the PNG.
+- Captures cross between renderer and main as raw BGRA pixels rather than PNG
+  or base64 data URLs, so the clipboard has the picture without a decode and the
+  one encode still needed happens on the way to disk. The overlay is dismissed
+  before any of it, so the selection disappears on the click.
+- If the overlay renderer ever does die, the capture in flight is abandoned and
+  the window is rebuilt warm, up to three times a minute; past that it is left
+  down and captures fall back to opening a capturer per shot. Nothing is left
+  waiting on a window that will never load.
 - The overlay never repaints the screenshot. It goes into one canvas per monitor
   at that monitor's native resolution and is left alone; the dim is four solid
   bands, and the selection frame, crosshair and readout are separate layers moved
   with transforms. Dragging therefore costs a fixed ~0.3 ms per frame no matter
   how large the desktop is, instead of re-blitting every pixel on screen.
-- Video and GIF recording are deliberately out of scope; that is where ShareX's
-  bulk (and its ffmpeg dependency) lives.
+- **Recording without ffmpeg.** ShareX downloads ffmpeg the first time you
+  record. Snapture records through Chromium, which Electron already ships, so
+  there is nothing extra to download. In a test recording of a 480x270 area
+  for two seconds, the MP4 came out at 4.8KB and the GIF at 14KB on a mostly
+  still screen. The GIF encoder writes only the rectangle that changed in each
+  frame, and drops frames that changed nothing.
+- A recording covers one monitor: an area that crosses onto a second one is
+  cut where the first ends.
+- Scrolling capture moves the mouse to the middle of the selection to scroll
+  it, and puts it back afterwards. The input helper is another scrap of C#,
+  built on first use like the others.

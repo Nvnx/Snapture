@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:" />
+    <title>Snapture Codec</title>
+  </head>
+  <body>
+    <!-- Never shown: this page only encodes and decodes WebP for the main
+         process. See electron/lib/codec.cjs. -->
+    <script type="module" src="./codec.js"></script>
+  </body>
+</html>

@@ -1,79 +1,125 @@
 // Enumerates visible top-level windows so the region selector can snap to a
-// window under the cursor, the way ShareX does. Uses PowerShell + user32 so the
-// app stays free of native modules that need a compiler toolchain.
+// window under the cursor, the way ShareX does. The app ships no native
+// modules, so the user32 calls live in a scrap of C# that Windows' own compiler
+// turns into a tiny helper exe the first time it is needed.
+//
+// Measured: asking PowerShell to compile and run this on every refresh cost
+// 430-530ms of CPU per capture - ~190ms for PowerShell to start, ~150ms to
+// compile the shim, and the rest interpreting a script block once per window.
+// The compiled helper does the same job with no PowerShell in the way at all.
 const { execFile } = require('node:child_process');
 const { screen } = require('electron');
+const { define, runPowerShell, psQuote, typeDefinition } = require('./helper.cjs');
 
-const SCRIPT = String.raw`
-Add-Type @"
+// C# 5 only: this is compiled by the .NET Framework compiler PowerShell 5.1
+// carries. Titles are written as ASCII-only JSON so neither the console code
+// page nor PowerShell's output encoding can mangle them.
+const SOURCE = String.raw`
 using System;
 using System.Text;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
-public class NcWin {
-  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr p);
-  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
-  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
-  [DllImport("user32.dll")] public static extern int GetWindowTextLength(IntPtr h);
-  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
-  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT r, int s);
-  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
-  public delegate bool EnumProc(IntPtr h, IntPtr p);
-  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
-}
-"@
-[void][NcWin]::SetProcessDPIAware()
-$fg = [NcWin]::GetForegroundWindow()
-$out = New-Object System.Collections.ArrayList
-$cb = [NcWin+EnumProc]{
-  param($h, $p)
-  if (-not [NcWin]::IsWindowVisible($h)) { return $true }
-  if ([NcWin]::IsIconic($h)) { return $true }
-  $len = [NcWin]::GetWindowTextLength($h)
-  if ($len -le 0) { return $true }
-  # Skip tool windows (WS_EX_TOOLWINDOW) and DWM-cloaked UWP shells.
-  $ex = [NcWin]::GetWindowLong($h, -20)
-  if (($ex -band 0x00000080) -ne 0) { return $true }
-  $cloaked = 0
-  [void][NcWin]::DwmGetWindowAttribute($h, 14, [ref]$cloaked, 4)
-  if ($cloaked -ne 0) { return $true }
-  $sb = New-Object System.Text.StringBuilder ($len + 1)
-  [void][NcWin]::GetWindowText($h, $sb, $sb.Capacity)
-  $r = New-Object NcWin+RECT
-  # Prefer the DWM frame bounds: GetWindowRect includes invisible resize borders.
-  if ([NcWin]::DwmGetWindowAttribute($h, 9, [ref]$r, 16) -ne 0) {
-    [void][NcWin]::GetWindowRect($h, [ref]$r)
+public static class NcWin {
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr p);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT r, int s);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
+  delegate bool EnumProc(IntPtr h, IntPtr p);
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+
+  static void Quote(StringBuilder o, string s) {
+    o.Append('"');
+    foreach (char c in s) {
+      if (c == '"' || c == '\\') { o.Append('\\'); o.Append(c); }
+      else if (c < 0x20 || c > 0x7e) { o.Append("\\u"); o.Append(((int)c).ToString("x4")); }
+      else o.Append(c);
+    }
+    o.Append('"');
   }
-  $w = $r.Right - $r.Left
-  $hh = $r.Bottom - $r.Top
-  if ($w -lt 8 -or $hh -lt 8) { return $true }
-  [void]$out.Add([pscustomobject]@{
-    title = $sb.ToString(); x = $r.Left; y = $r.Top; width = $w; height = $hh
-    active = ($h -eq $fg)
-  })
-  return $true
+
+  // ownPids: comma-separated process ids whose windows are left out.
+  public static string List(string ownPids) {
+    SetProcessDPIAware();
+    var own = new HashSet<int>();
+    foreach (var part in (ownPids ?? "").Split(',')) { int id; if (int.TryParse(part, out id)) own.Add(id); }
+    IntPtr fg = GetForegroundWindow();
+    var o = new StringBuilder("[");
+    EnumWindows(delegate(IntPtr h, IntPtr p) {
+      if (!IsWindowVisible(h) || IsIconic(h)) return true;
+      int owner; GetWindowThreadProcessId(h, out owner);
+      if (own.Contains(owner)) return true;
+      int len = GetWindowTextLength(h);
+      if (len <= 0) return true;
+      // Skip tool windows (WS_EX_TOOLWINDOW) and DWM-cloaked UWP shells.
+      if ((GetWindowLong(h, -20) & 0x80) != 0) return true;
+      int cloaked = 0;
+      DwmGetWindowAttribute(h, 14, out cloaked, 4);
+      if (cloaked != 0) return true;
+      var sb = new StringBuilder(len + 1);
+      GetWindowText(h, sb, sb.Capacity);
+      RECT r;
+      // Prefer the DWM frame bounds: GetWindowRect includes invisible resize borders.
+      if (DwmGetWindowAttribute(h, 9, out r, 16) != 0) GetWindowRect(h, out r);
+      int w = r.Right - r.Left, hh = r.Bottom - r.Top;
+      if (w < 8 || hh < 8) return true;
+      if (o.Length > 1) o.Append(',');
+      o.Append("{\"title\":"); Quote(o, sb.ToString());
+      o.Append(",\"x\":").Append(r.Left).Append(",\"y\":").Append(r.Top);
+      o.Append(",\"width\":").Append(w).Append(",\"height\":").Append(hh);
+      o.Append(",\"active\":").Append(h == fg ? "true" : "false").Append('}');
+      return true;
+    }, IntPtr.Zero);
+    return o.Append(']').ToString();
+  }
+
+  public static int Main(string[] args) {
+    Console.Out.Write(List(args.Length > 0 ? args[0] : ""));
+    return 0;
+  }
 }
-[void][NcWin]::EnumWindows($cb, [IntPtr]::Zero)
-$out | ConvertTo-Json -Compress -Depth 3
 `;
 
-function runPowerShell(script, timeout = 4000) {
-  return new Promise((resolve) => {
-    const encoded = Buffer.from(script, 'utf16le').toString('base64');
-    execFile(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
-      { timeout, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
-      (err, stdout) => {
-        if (err) return resolve(null);
-        resolve(stdout);
-      },
-    );
+const helper = define('winlist', SOURCE);
+
+/* ------------------------------------------------------------ the helper */
+
+// unknown -> ready | building -> ready | failed. Anything but 'ready' means
+// PowerShell does the enumeration itself, the slow way, so a machine that will
+// not build or run the helper loses speed and nothing else.
+let helperState = 'unknown';
+
+function prepareHelper() {
+  if (helperState !== 'unknown') return;
+  if (helper.exists()) {
+    helperState = 'ready';
+    return;
+  }
+  helperState = 'building';
+  helper.build().then((built) => {
+    helperState = built ? 'ready' : 'failed';
+    if (!built) console.warn('[winapi] could not build the window-list helper; staying on PowerShell');
   });
 }
+
+function runHelper(pids) {
+  return new Promise((resolve) => {
+    execFile(helper.path(), [pids], { timeout: 2000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
+      resolve(err ? null : stdout);
+    });
+  });
+}
+
+// Every window Electron owns is created by the browser process, so its pid is
+// enough to filter all of ours out.
+const ownPids = () => String(process.pid);
 
 function toDip(rect) {
   try {
@@ -83,10 +129,20 @@ function toDip(rect) {
   }
 }
 
-// Spawning PowerShell and JIT-compiling the P/Invoke shim costs roughly half a
-// second, which is far too long to make the overlay wait. Instead the last
-// known list is served immediately and a refresh runs in the background.
+function parseRows(stdout) {
+  if (!stdout || !stdout.trim()) return null;
+  try {
+    const parsed = JSON.parse(stdout);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+// Even the helper is a process start, so the last known list is served
+// immediately and a refresh runs in the background.
 let cached = [];
+let fetchedAt = 0;
 let inFlight = null;
 
 function cachedWindows() {
@@ -94,11 +150,18 @@ function cachedWindows() {
 }
 
 // Resolves with a fresh list; callers that cannot wait use cachedWindows().
-function refreshWindows() {
+// `maxAge` lets a caller settle for a recent answer instead, so a burst of
+// captures does not start a process per capture right when the machine is busy
+// encoding the picture.
+function refreshWindows(maxAge = 0) {
   if (inFlight) return inFlight;
+  if (maxAge && cached.length && Date.now() - fetchedAt < maxAge) return Promise.resolve(cached);
   inFlight = listWindows()
     .then((rows) => {
-      if (rows.length) cached = rows;
+      if (rows.length) {
+        cached = rows;
+        fetchedAt = Date.now();
+      }
       return cached;
     })
     .finally(() => {
@@ -110,22 +173,30 @@ function refreshWindows() {
 // Returns window rectangles in DIP coordinates, topmost first.
 async function listWindows() {
   if (process.platform !== 'win32') return [];
-  const stdout = await runPowerShell(SCRIPT);
-  if (!stdout || !stdout.trim()) return [];
-  let parsed;
-  try {
-    parsed = JSON.parse(stdout);
-  } catch {
-    return [];
+  prepareHelper();
+
+  let rows = null;
+  if (helperState === 'ready') {
+    rows = parseRows(await runHelper(ownPids()));
+    // Blocked by policy, deleted, or quarantined: stop trying for this session.
+    if (!rows) {
+      helperState = 'failed';
+      console.warn('[winapi] window-list helper did not run; falling back to PowerShell');
+    }
   }
-  const rows = Array.isArray(parsed) ? parsed : [parsed];
-  return rows
+  if (!rows) {
+    rows = parseRows(await runPowerShell(`Add-Type -TypeDefinition ${typeDefinition(SOURCE)}\n[NcWin]::List(${psQuote(ownPids())})`));
+  }
+
+  return (rows ?? [])
     .filter(Boolean)
     .map((w) => ({ title: w.title, active: !!w.active, ...toDip({ x: w.x, y: w.y, width: w.width, height: w.height }) }));
 }
 
-async function activeWindow() {
-  const windows = await refreshWindows();
+// `maxAge` is passed straight through: a caller on the capture path settles for
+// a list a second or two old rather than waiting on a fresh one.
+async function activeWindow(maxAge = 0) {
+  const windows = await refreshWindows(maxAge);
   return windows.find((w) => w.active) ?? null;
 }
 

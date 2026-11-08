@@ -1,0 +1,94 @@
+@import '../shared/theme.css';
+
+html,
+body {
+  background: transparent;
+}
+
+.rec-body {
+  padding: 4px;
+  user-select: none;
+  font-family: var(--font);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 4px 0 12px;
+  border-radius: 10px;
+  background: rgba(22, 24, 28, 0.97);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  color: var(--text);
+  /* The empty part of the bar moves it. */
+  -webkit-app-region: drag;
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff453a;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.bar.paused .dot {
+  animation: none;
+  background: #ffd60a;
+}
+
+.bar.starting .dot {
+  animation: none;
+  background: var(--text-faint);
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.time {
+  font: 600 13px var(--mono);
+  min-width: 44px;
+}
+
+.format {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-faint);
+  text-transform: uppercase;
+}
+
+.grip {
+  flex: 1;
+}
+
+.bar button {
+  -webkit-app-region: no-drag;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.bar button:hover {
+  background: #2f343d;
+  color: var(--text);
+}
+
+.bar button.stop {
+  color: #ff6961;
+}
+
+.bar button.stop:hover {
+  background: #3a1f1e;
+}

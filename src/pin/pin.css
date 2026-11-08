@@ -1,0 +1,46 @@
+@import '../shared/theme.css';
+
+.pin-body {
+  background: #000;
+  cursor: grab;
+  user-select: none;
+}
+
+.pin-body.dragging {
+  cursor: grabbing;
+}
+
+#picture {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+}
+
+/* A hairline in the accent colour, so a floating capture never reads as part
+   of whatever it sits on top of. Stronger while the pointer is on it. */
+#frame {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  border: 1px solid var(--accent);
+  opacity: 0.55;
+  transition: opacity 0.12s ease;
+}
+
+.pin-body:hover #frame {
+  opacity: 1;
+}
+
+#badge {
+  position: fixed;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: rgba(16, 18, 22, 0.88);
+  color: var(--text);
+  font: 600 11px var(--mono);
+  pointer-events: none;
+  white-space: nowrap;
+}

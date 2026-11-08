@@ -1,151 +1,674 @@
 @import '../shared/theme.css';
 
 .main-body {
-  display: flex;
-  flex-direction: column;
+  --side: #1a1c21;
+  --hover: rgba(255, 255, 255, 0.055);
+  --pressed: rgba(255, 255, 255, 0.035);
+  --accent-tint: color-mix(in srgb, var(--accent) 14%, transparent);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
   height: 100vh;
 }
 
-/* ----------------------------------------------------------- capture bar */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 
-.capture-bar {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
+input:focus-visible,
+select:focus-visible {
+  outline: none;
+}
+
+/* -------------------------------------------------------------- sidebar */
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--side);
+  border-right: 1px solid var(--line-soft);
+}
+
+/* The top of the sidebar is the rest of the title bar: it drags the window. */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 48px;
+  padding: 0 16px;
+  flex: none;
+  -webkit-app-region: drag;
+}
+
+.brand-mark {
+  /* The picture carries a wide clear margin for its glow, so it is drawn
+     larger than the space it takes up. */
+  width: 38px;
+  height: 38px;
+  margin: 0 -6px 0 -8px;
+  -webkit-user-drag: none;
+}
+
+.brand-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.1px;
+}
+
+.side-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 8px 8px;
+}
+
+.side-label {
+  padding: 12px 10px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-faint);
+}
+
+.side-label:first-child {
+  padding-top: 4px;
+}
+
+.side-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.side-item {
+  position: relative;
+  display: flex;
+  align-items: center;
   gap: 10px;
-  padding: 14px;
-  background: var(--bg-raised);
-  border-bottom: 1px solid var(--line-soft);
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  text-align: left;
+  color: var(--text-dim);
+  white-space: nowrap;
+  transition: background 0.16s var(--ease), color 0.16s var(--ease);
+}
+
+.side-item:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.side-item:active {
+  background: var(--pressed);
+}
+
+.side-item .glyph {
+  display: grid;
+  place-items: center;
   flex: none;
 }
 
+.side-item .label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+}
+
+/* The marker slides in from nothing rather than appearing, which is most of
+   what makes moving between pages feel continuous. */
+.nav-item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 0;
+  border-radius: 2px;
+  background: var(--accent);
+  transform: translateY(-50%);
+  transition: height 0.2s var(--ease);
+}
+
+.nav-item.active {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.nav-item.active::before {
+  height: 16px;
+}
+
+.nav-item.active .glyph {
+  color: var(--accent);
+}
+
 .capture-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 14px 10px 11px;
-  border-radius: var(--radius);
-  background: var(--bg-sunken);
-  border: 1px solid var(--line);
-  transition: border-color 0.14s ease, background 0.14s ease, transform 0.14s ease;
-}
-
-.capture-btn:hover {
-  border-color: var(--accent);
-  background: #1b2027;
-}
-
-.capture-btn:active {
-  transform: translateY(1px);
+  color: var(--text);
 }
 
 .capture-btn .glyph {
   color: var(--accent);
-  display: grid;
-  place-items: center;
 }
 
+/* When the sidebar runs out of room it is the key that gives way, not the
+   name of the capture; the tooltip still has the key in full. */
 .capture-btn .label {
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.capture-btn .hk {
-  font-family: var(--mono);
-  font-size: 10.5px;
-  color: var(--text-faint);
-}
-
-/* ----------------------------------------------------------------- tabs */
-
-.tabs {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 12px;
-  background: var(--bg);
-  border-bottom: 1px solid var(--line-soft);
   flex: none;
 }
 
-.tabs .spacer {
+.capture-btn .hk {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-faint);
 }
 
-.tabs > button[data-tab] {
-  padding: 10px 12px;
+.capture-btn .hk.bad {
+  color: var(--danger);
+  text-decoration: line-through;
+}
+
+/* Taking a capture is the one thing here that is not a page, so it is the one
+   thing drawn as a button: the accent, with the other kinds behind its arrow. */
+.capture-split {
+  position: relative;
+  display: flex;
+  margin: 4px 2px 8px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.capture-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 34px;
+  padding: 0 10px 0 12px;
+  border-radius: 8px 0 0 8px;
+  color: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.16s var(--ease);
+}
+
+.capture-main .glyph {
+  display: grid;
+  color: inherit;
+}
+
+.capture-main .label {
   font-size: 12.5px;
-  color: var(--text-dim);
-  border-bottom: 2px solid transparent;
 }
 
-.tabs > button[data-tab]:hover {
-  color: var(--text);
+.capture-main .hk,
+.capture-main .hk.bad {
+  color: color-mix(in srgb, var(--accent-ink) 68%, transparent);
 }
 
-.tabs > button[data-tab].active {
-  color: var(--text);
-  border-bottom-color: var(--accent);
+.capture-more {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  flex: none;
+  border-left: 1px solid color-mix(in srgb, var(--accent-ink) 22%, transparent);
+  border-radius: 0 8px 8px 0;
+  color: inherit;
+  transition: background 0.16s var(--ease);
 }
 
-.tabs .btn {
-  padding: 5px 10px;
-  font-size: 12px;
+.capture-more svg {
+  transition: transform 0.2s var(--ease);
 }
 
-/* -------------------------------------------------------------- content */
+.capture-more.open svg {
+  transform: rotate(180deg);
+}
+
+/* The ink flips between light and dark with the accent, so a wash of it reads
+   as a hover on either. */
+.capture-main:hover,
+.capture-more:hover,
+.capture-more.open {
+  background: color-mix(in srgb, var(--accent-ink) 12%, transparent);
+}
+
+.capture-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #23262d;
+  border: 1px solid #3a3f48;
+  box-shadow: var(--shadow);
+  animation: rise 0.16s var(--ease);
+}
+
+.side-item .count {
+  font-size: 11px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.side-item .count:empty,
+.capture-btn .hk:empty {
+  display: none;
+}
+
+/* Something in there needs attention - a hotkey Windows refused. */
+.nav-item.warn::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+  flex: none;
+}
+
+.side-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 8px 10px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.side-foot .version {
+  padding: 0 10px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+/* ---------------------------------------------------------------- stage */
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.stage .titlebar {
+  height: 32px;
+  background: none;
+  border-bottom: 0;
+  padding-left: 0;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 24px 4px;
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--danger) 10%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  flex: none;
+  animation: rise 0.24s var(--ease);
+}
+
+.notice-glyph {
+  display: grid;
+  color: var(--danger);
+  flex: none;
+}
+
+.notice-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+}
 
 .content {
   flex: 1;
-  overflow: auto;
-  padding: 14px;
+  min-height: 0;
 }
 
-.tab-panel {
+.view {
+  display: flex;
+  flex-direction: column;
   height: 100%;
+}
+
+/* Settings pages animate one group at a time, so only the library needs it
+   on the view itself. */
+#view-library {
+  position: relative;
+  animation: rise 0.24s var(--ease);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* Equal columns either side keep the title in the middle of the page however
+   wide the count or the buttons are. */
+.view-head {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 24px 14px;
+  flex: none;
+}
+
+.view-count {
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.view-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.view-head h1,
+.settings-head h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.1px;
+}
+
+.group-head p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+/* The day on the left, the words on the right. */
+.view-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 24px 12px;
+  flex: none;
+}
+
+.search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 1 280px;
+  min-width: 140px;
+}
+
+.search-glyph {
+  position: absolute;
+  left: 10px;
+  display: grid;
+  color: var(--text-faint);
+  pointer-events: none;
+}
+
+.search input {
+  width: 100%;
+  height: 32px;
+  padding-left: 30px;
+  border-radius: 6px;
+  transition: border-color 0.16s var(--ease);
+}
+
+.search input::placeholder {
+  color: var(--text-faint);
+}
+
+.view-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 24px 24px;
+  scrollbar-gutter: stable;
+}
+
+.view-head .btn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+}
+
+.btn-glyph {
+  display: grid;
+  color: var(--text-dim);
+}
+
+.icon-btn {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 6px;
+  color: var(--text-dim);
+  transition: background 0.16s var(--ease), color 0.16s var(--ease);
+}
+
+.icon-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.icon-btn.danger:hover {
+  background: #3a1f1e;
+  color: var(--danger);
+}
+
+.icon-btn:disabled {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+/* -------------------------------------------------------------- library */
+
+.days {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* The day stays in view while its captures scroll under it. */
+.day h4 {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0;
+  padding: 6px 0 8px;
+  background: var(--bg);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.day h4 small {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-faint);
 }
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(214px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
   gap: 12px;
   align-content: start;
 }
 
 .card {
+  position: relative;
+  /* A library of hundreds: only the cards in view get laid out and painted. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 200px;
   background: var(--bg-raised);
   border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
+  border-radius: 10px;
   overflow: hidden;
-  transition: border-color 0.14s ease, transform 0.14s ease;
+  transition: border-color 0.16s var(--ease), transform 0.2s var(--ease), box-shadow 0.2s var(--ease);
 }
 
-.card:hover {
-  border-color: #3a4049;
+.card:hover,
+.card:focus-within {
+  border-color: #3f4651;
   transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32);
+}
+
+.card:focus-visible {
+  outline-offset: 1px;
 }
 
 .card .thumb {
   width: 100%;
-  height: 128px;
+  height: 140px;
   object-fit: contain;
-  background: repeating-conic-gradient(#1a1d22 0% 25%, #15171b 0% 50%) 50% / 16px 16px;
+  background: var(--bg-sunken);
   display: block;
   cursor: pointer;
 }
 
 .card .info {
-  padding: 8px 10px;
+  position: relative;
+  padding: 8px 10px 9px;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
 .card .name {
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pinning is the one thing done to a capture often enough to sit on it. The
+   button stays up, in the accent, on a capture that is pinned, and turns up
+   with the pointer on one that is not. */
+.card .pin-btn {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  background: rgba(16, 18, 22, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  color: var(--text-dim);
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: opacity 0.14s var(--ease), transform 0.14s var(--ease), color 0.14s var(--ease);
+}
+
+.card:hover .pin-btn,
+.card:focus-within .pin-btn,
+.card:focus .pin-btn,
+.card.pinned .pin-btn {
+  opacity: 1;
+  transform: none;
+}
+
+.card .pin-btn:hover {
+  color: var(--text);
+}
+
+.card.pinned .pin-btn {
+  color: var(--accent);
+}
+
+.card.selected,
+.card.selected:hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* While selecting, the whole card is the tick box and nothing else on it
+   should be in the way. */
+.selecting .card {
+  cursor: pointer;
+}
+
+.selecting .card .row-actions {
+  display: none;
+}
+
+.selecting .card:not(.selected) .thumb {
+  opacity: 0.75;
+}
+
+.selecting .view-scroll {
+  padding-bottom: 88px;
+}
+
+.bulk {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 16px;
+  border-radius: 12px;
+  background: #23262d;
+  border: 1px solid #3a3f48;
+  box-shadow: var(--shadow);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  transform: translateX(-50%);
+  animation: bulk-in 0.24s var(--ease);
+}
+
+@keyframes bulk-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+}
+
+.bulk-count {
+  min-width: 78px;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.bulk .btn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 7px;
 }
 
 .card .sub {
@@ -154,33 +677,65 @@
   color: var(--text-faint);
 }
 
-.card .row {
-  display: flex;
-  gap: 2px;
-  padding: 0 6px 7px;
+/* During a search: the words that put this capture in the results. */
+.card .sub.hit {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font);
+  font-size: 11px;
+  color: var(--text-dim);
 }
 
-.card .row button {
-  flex: 1;
-  height: 27px;
+/* The actions float over the picture and only show up when the card is being
+   pointed at, so the grid reads as pictures rather than as rows of buttons. */
+.card .row-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: rgba(16, 18, 22, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transform: translateY(-3px);
+  pointer-events: none;
+  transition: opacity 0.14s var(--ease), transform 0.14s var(--ease);
+}
+
+.card:hover .row-actions,
+.card:focus-within .row-actions,
+.card:focus .row-actions {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.card .row-actions button {
+  width: 28px;
+  height: 26px;
   display: grid;
   place-items: center;
   border-radius: 5px;
   color: var(--text-dim);
 }
 
-.card .row button:hover {
-  background: #2a2e36;
+.card .row-actions button:hover {
+  background: #2f343d;
   color: var(--text);
 }
 
-.card .row button.danger:hover {
+.card .row-actions button.danger:hover {
   background: #3a1f1e;
   color: var(--danger);
 }
 
 .empty {
   height: 100%;
+  min-height: 280px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -189,14 +744,17 @@
   color: var(--text-faint);
 }
 
-.empty-glyph {
-  color: #333941;
+.empty-mark {
+  width: 112px;
+  height: 112px;
+  opacity: 0.45;
+  -webkit-user-drag: none;
 }
 
 .empty p {
   margin: 4px 0 0;
   font-size: 14px;
-  color: var(--text-dim);
+  color: var(--text);
 }
 
 .empty span {
@@ -205,89 +763,493 @@
 
 /* ------------------------------------------------------------- settings */
 
-.settings {
-  max-width: 720px;
+.settings-head {
+  flex: none;
+  padding: 4px 24px 0;
+}
+
+.tabs {
   display: flex;
-  flex-direction: column;
-  gap: 22px;
-}
-
-.group h3 {
-  margin: 0 0 10px;
-  font-size: 12px;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
-  color: var(--text-faint);
-}
-
-.field {
-  display: grid;
-  grid-template-columns: 190px 1fr;
-  align-items: center;
-  gap: 12px;
-  padding: 7px 0;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 12px;
   border-bottom: 1px solid var(--line-soft);
 }
 
-.field:last-child {
-  border-bottom: 0;
+.tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 6px 6px 0 0;
+  font-size: 12.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  transition: background 0.16s var(--ease), color 0.16s var(--ease);
 }
 
-.field > label {
-  font-size: 12.5px;
+.tab:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.tab svg {
+  flex: none;
+  color: var(--text-faint);
+  transition: color 0.16s var(--ease);
+}
+
+/* The same marker as the sidebar's, lying down. */
+.tab::before {
+  content: '';
+  position: absolute;
+  left: 11px;
+  right: 11px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transition: transform 0.2s var(--ease);
+}
+
+.tab.active {
+  color: var(--text);
+}
+
+.tab.active::before {
+  transform: none;
+}
+
+.tab.active svg {
+  color: var(--accent);
+}
+
+.tab.warn::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+  flex: none;
+}
+
+/* A narrow window keeps the names and lets the pictures go. */
+@media (max-width: 900px) {
+  .tab svg {
+    display: none;
+  }
+}
+
+.settings-scroll {
+  padding-top: 16px;
+}
+
+.group {
+  max-width: 680px;
+  animation: rise 0.24s var(--ease);
+}
+
+.group-head {
+  margin-bottom: 14px;
+}
+
+.panel-title {
+  margin: 18px 2px 7px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--text-dim);
 }
 
-.field .control {
+.group-head + .panel-title {
+  margin-top: 0;
+}
+
+#fix-printscreen-row {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 8px;
 }
 
-.field .control input[type='text'],
-.field .control input[type='number'],
-.field .control select {
-  flex: 1;
+.panel {
+  background: var(--bg-raised);
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
 }
 
-.field .hint {
-  font-size: 11px;
+.panel + .panel {
+  margin-top: 12px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 52px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+/* A switch row is one big target: the whole of it flips the switch. */
+label.row {
+  cursor: pointer;
+  transition: background 0.16s var(--ease);
+}
+
+label.row:hover {
+  background: rgba(255, 255, 255, 0.022);
+}
+
+label.row:first-child {
+  border-radius: 10px 10px 0 0;
+}
+
+label.row:last-child {
+  border-radius: 0 0 10px 10px;
+}
+
+label.row:only-child {
+  border-radius: 10px;
+}
+
+.row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.row-title {
+  font-size: 13px;
+}
+
+.row-desc {
+  font-size: 11.5px;
+  line-height: 1.4;
   color: var(--text-faint);
 }
 
-.hotkey-input {
+.row-desc:empty {
+  display: none;
+}
+
+.row-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+/* Rows whose control is a text box give it half the row. */
+.row.wide .row-control {
+  flex: 1.2;
+  min-width: 0;
+}
+
+.row.wide .row-control input[type='text'] {
+  flex: 1;
+}
+
+.row.stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+}
+
+.row.stack .row-control {
+  flex: none;
+}
+
+.row.stack .row-control input[type='text'] {
+  flex: 1;
   font-family: var(--mono);
+  font-size: 12px;
+}
+
+.row.bad .row-title {
+  color: var(--danger);
+}
+
+.row input[type='text'],
+.row input[type='number'] {
+  height: 32px;
+  border-radius: 6px;
+  transition: border-color 0.16s var(--ease);
+}
+
+.row input[type='number'] {
+  width: 84px;
+}
+
+.row input[type='range'] {
+  width: 160px;
+}
+
+.row input[type='color'] {
+  width: 44px;
+  height: 32px;
+  padding: 3px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.row input:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.value {
+  min-width: 38px;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.row .btn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+}
+
+.switch {
+  appearance: none;
+  position: relative;
+  width: 36px !important;
+  height: 20px !important;
+  flex: none;
+  border: 1px solid #4a505b;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.18s var(--ease), border-color 0.18s var(--ease);
+}
+
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  transition: transform 0.2s var(--ease), background 0.18s var(--ease);
+}
+
+.switch:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.switch:checked::after {
+  background: var(--accent-ink);
+  transform: translateX(16px);
+}
+
+.switch:active::after {
+  width: 14px;
+}
+
+/* Two choices side by side read faster than a dropdown that hides one. */
+.seg {
+  display: flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 7px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+}
+
+.seg button {
+  padding: 4px 14px;
+  border-radius: 5px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+  transition: background 0.16s var(--ease), color 0.16s var(--ease);
+}
+
+.seg button:hover {
+  color: var(--text);
+}
+
+.seg button.active {
+  background: #2a2e36;
+  color: var(--text);
+}
+
+.tokens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.token {
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  transition: border-color 0.16s var(--ease), color 0.16s var(--ease);
+}
+
+.token:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.example {
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.example b {
+  font-family: var(--mono);
+  font-weight: 400;
+  color: var(--text-dim);
+  user-select: text;
+}
+
+.hotkey-input {
+  width: 190px;
+  font-family: var(--mono);
+  font-size: 12px;
   text-align: center;
   cursor: pointer;
 }
 
+.hotkey-input:hover {
+  border-color: #3f4651;
+}
+
 .hotkey-input.listening {
   border-color: var(--accent);
+  background: var(--accent-tint);
   color: var(--accent);
 }
 
-.pattern-help {
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--text-faint);
-  line-height: 1.7;
+.callout {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--danger) 10%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  font-size: 12.5px;
+  line-height: 1.45;
 }
 
-/* ------------------------------------------------------------ statusbar */
+.callout p {
+  margin: 0;
+}
 
-.statusbar {
+.callout .hint {
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+/* ---------------------------------------------------------------- snack */
+
+.menu-sep {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--line);
+}
+
+.card .badge {
+  position: absolute;
+  left: 8px;
+  /* Bottom left of the 140px thumbnail. */
+  top: 114px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(10, 12, 15, 0.82);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.card .badge.link {
+  left: auto;
+  right: 8px;
+  color: var(--accent);
+}
+
+.uploaders {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.uploader {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 26px;
-  padding: 0 12px;
-  background: var(--bg-raised);
-  border-top: 1px solid var(--line-soft);
-  font-size: 11px;
-  color: var(--text-faint);
-  flex: none;
+  justify-content: space-between;
+  padding: 6px 8px 6px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
 }
 
-.statusbar .spacer {
-  flex: 1;
+#up-dest {
+  min-width: 200px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--bg-sunken);
+  color: var(--text);
+}
+
+.snack {
+  position: fixed;
+  left: calc(50% + 116px);
+  bottom: 22px;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: #2a2e36;
+  border: 1px solid #3a3f48;
+  box-shadow: var(--shadow);
+  font-size: 12.5px;
+  pointer-events: none;
+  animation: snack-in 0.22s var(--ease);
+}
+
+/* Clear of the selection bar when that is up. */
+.bulk-open .snack {
+  bottom: 84px;
+}
+
+@keyframes snack-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

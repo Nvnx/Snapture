@@ -7,6 +7,11 @@
   box-sizing: border-box;
 }
 
+/* The hidden attribute loses to any rule of ours that sets display. */
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -67,6 +72,10 @@ body {
   flex: none;
 }
 
+.thumb[draggable='true'] {
+  cursor: grab;
+}
+
 .text {
   display: flex;
   flex-direction: column;
@@ -89,6 +98,25 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.edit {
+  flex: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: #e7eaf0;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  cursor: pointer;
+}
+
+.edit:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .tick {

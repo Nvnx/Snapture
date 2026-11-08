@@ -30,6 +30,14 @@ body {
   overflow: hidden;
 }
 
+/* The hidden attribute is only a UA-stylesheet rule, so any class of ours that
+   sets display wins over it and the element never goes away. That is how the
+   region overlay's confirm toolbar ended up parked in the top-left corner of
+   every capture, and "No captures yet" sat underneath a full list of captures. */
+[hidden] {
+  display: none !important;
+}
+
 body {
   background: var(--bg);
   color: var(--text);

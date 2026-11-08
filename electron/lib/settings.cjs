@@ -1,19 +1,25 @@
 const { app } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const { createWriter } = require('./store.cjs');
 
 const FILE = () => path.join(app.getPath('userData'), 'settings.json');
 
-const SETTINGS_VERSION = 4;
+const SETTINGS_VERSION = 5;
 
 const DEFAULTS = {
   version: SETTINGS_VERSION,
 
   // Where captures are written and how they are named.
-  saveFolder: path.join(app.getPath('pictures'), 'NanoCapture'),
+  saveFolder: path.join(app.getPath('pictures'), 'Snapture'),
   fileNamePattern: '%Y-%M-%D_%h-%m-%s',
   imageFormat: 'png', // png | jpg | webp
   jpegQuality: 92,
+  // 100 is lossless, but Chromium's lossless encoder is a quick one and its
+  // files came out up to three and a half times the size of the PNG on our own
+  // example captures. Around 90 is where WebP earns its place: 37-66% of the
+  // PNG on the same four.
+  webpQuality: 90,
 
   // After-capture pipeline, ShareX style. Runs top to bottom.
   afterCapture: {
@@ -24,6 +30,37 @@ const DEFAULTS = {
     saveToFile: true,
     showNotification: true,
     playSound: true,
+    // Reads the capture before it goes anywhere and covers what looks like a
+    // secret - email addresses, API keys, card numbers and the like. Costs the
+    // OCR pass up front (about 0.7s), so it is off unless asked for.
+    autoRedact: false,
+    // Sends the capture to the destination chosen under Upload, and puts the
+    // link on the clipboard in place of the picture.
+    upload: false,
+  },
+
+  // How long a timed capture counts down before it is taken.
+  delaySeconds: 3,
+
+  // Screen recording. MP4 is recorded by Chromium itself; GIF is encoded by
+  // the app, frame by frame, on a worker thread. Neither needs ffmpeg.
+  recording: {
+    format: 'mp4', // mp4 | gif
+    fps: 30,
+    gifFps: 15,
+    // GIFs wider than this are scaled down: a full-width 4K GIF is hundreds of
+    // megabytes and nothing will play it.
+    gifMaxWidth: 1280,
+    // Puts the file itself on the clipboard, so it pastes into a chat as a file.
+    copyFile: true,
+  },
+
+  // Where uploads go. 'none', a built-in host, or the id of an imported ShareX
+  // custom uploader (.sxcu).
+  upload: {
+    destination: 'none',
+    copyLink: true,
+    uploaders: [],
   },
 
   // Accent colour follows the one chosen in Windows unless overridden.
@@ -40,6 +77,12 @@ const DEFAULTS = {
     detectWindows: true,
     // false = adjust the selection with handles and confirm, ShareX style
     confirmOnRelease: false,
+    // Keep the screen-capture streams open for half a minute after a capture,
+    // so a run of captures is instant. They are never held open while the app
+    // is idle: that cost most of a CPU core. Off closes them the moment each
+    // capture ends, and every capture is then taken by the capture helper: a
+    // few tens of milliseconds, where an open stream takes one or two.
+    instantCapture: true,
     dimOpacity: 0.45,
     accentColor: '#4cc2ff',
   },
@@ -54,6 +97,15 @@ const DEFAULTS = {
     pixelateSize: 12,
     blurRadius: 12,
     shadow: true,
+    // The backdrop the editor can put behind a capture: padding, a background,
+    // rounded corners and a shadow. Remembered between captures.
+    frame: {
+      enabled: false,
+      background: 'ocean',
+      padding: 56,
+      radius: 12,
+      shadow: true,
+    },
   },
 
   hotkeys: {
@@ -61,6 +113,10 @@ const DEFAULTS = {
     captureFullscreen: 'Ctrl+PrintScreen',
     captureActiveWindow: 'Alt+PrintScreen',
     captureLastRegion: 'Ctrl+Shift+PrintScreen',
+    // Opens the overlay ready to record; pressed again while recording, stops.
+    recordRegion: 'Shift+PrintScreen',
+    scrollCapture: '',
+    delayedCapture: '',
   },
 
   general: {
@@ -68,6 +124,9 @@ const DEFAULTS = {
     launchOnStartup: false,
     closeToTray: true,
     historyLimit: 200,
+    // Read the text out of every capture in the background, so the library can
+    // be searched by what was on screen.
+    indexText: true,
   },
 };
 
@@ -107,6 +166,8 @@ function migrate(loaded, fileVersion) {
     next.afterCapture = { ...next.afterCapture, showNotification: true, playSound: true };
     next.appearance = structuredClone(DEFAULTS.appearance);
   }
+  // v5: recording, scrolling capture and the timer bring hotkeys of their own.
+  // Merging in the defaults supplies them; this only says the file has seen them.
   return next;
 }
 
@@ -126,14 +187,11 @@ function load() {
   return cache;
 }
 
+const writer = createWriter(FILE, () => JSON.stringify(cache, null, 2), 'settings');
+
 function save(patch) {
   cache = deepMerge(load(), patch);
-  try {
-    fs.mkdirSync(path.dirname(FILE()), { recursive: true });
-    fs.writeFileSync(FILE(), JSON.stringify(cache, null, 2));
-  } catch (err) {
-    console.error('[settings] write failed', err);
-  }
+  writer.save();
   return cache;
 }
 
