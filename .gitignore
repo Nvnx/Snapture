@@ -25,3 +25,36 @@ dist-ssr
 
 # Build output
 dist_electron
+release
+out
+*.exe
+*.msi
+*.blockmap
+*.asar
+
+# Caches
+.cache
+.vite
+.eslintcache
+coverage
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Local recordings and capture output
+recordings
+captures
+*.mp4
+*.webm
+*.mkv
+*.mov
+
+# Local Claude tooling and scratch screenshots
+.claude/
+Thumbs.db
