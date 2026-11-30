@@ -194,7 +194,9 @@ recording* while one runs), rebindable hotkeys, close-to-tray, start with Window
 ## Download
 
 Grab the latest build from the
-[Releases page](https://github.com/Nvnx/Snapture/releases). There are two:
+[Releases page](https://github.com/Nvnx/Snapture/releases). Releases marked
+*Pre-release* are betas: newer, less tested, and never installed by the updater.
+There are two files:
 
 - **`Snapture-Setup-<version>.exe`**: the installer. It updates itself: new
   versions download in the background and install when Snapture quits (or
@@ -272,10 +274,15 @@ git push origin v1.0.0
 ```
 
 The *Release* workflow builds both exes and uploads them, with the `latest.yml`
-the updater reads, to a **draft** GitHub release. Publish the draft to ship it.
-Mark a `-beta` release as a pre-release: beta builds look for pre-releases, and
-stable builds ignore them. A beta install moves to the stable release once that
-version is out, since `1.1.0` is newer than `1.1.0-beta.N`.
+the updater reads, to a GitHub release. A stable version goes to a **draft**:
+publish it to ship it. A `-beta` version is published straight away as a
+**pre-release**, for testers to download by hand.
+
+Updates only ever come from stable releases on `main`. Every build, beta
+included, checks GitHub's latest release, which skips pre-releases, so no
+installed copy moves to a beta by itself. A beta install updates once a stable
+version newer than it is out (`1.1.0` is newer than `1.1.0-beta.N`), and is never
+downgraded to an older stable one.
 
 ### Reproducible build in Docker
 

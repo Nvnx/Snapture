@@ -4,9 +4,12 @@ name: Release
 #   git tag v1.0.0 && git push origin v1.0.0                 (stable, from main)
 #   git tag v1.1.0-beta.1 && git push origin v1.1.0-beta.1   (beta, from dev)
 # This builds the installer and the portable exe and uploads both, with the
-# latest.yml the auto-updater reads, to a draft GitHub release. Review the
-# draft and publish it: installed copies only see a release once it is
-# published (and, for a -beta version, marked as a pre-release).
+# latest.yml the auto-updater reads, to a GitHub release:
+#   - a stable version goes to a draft. Review it and publish it; installed
+#     copies update to it once it is published.
+#   - a -beta version is published straight away as a pre-release, for testers
+#     to download. The updater never offers pre-releases, so no installed copy
+#     moves to a beta by itself.
 
 on:
   push:
@@ -34,6 +37,8 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not match package.json version $version" >&2
             exit 1
           fi
+          # A beta must never become the "latest" release the updater reads.
+          case "$version" in *-*) echo "EP_PRE_RELEASE=true" >> "$GITHUB_ENV" ;; esac
 
       - run: npm ci
 
