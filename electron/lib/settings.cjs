@@ -56,11 +56,11 @@ const DEFAULTS = {
   },
 
   // Where uploads go. 'none', a built-in host, or the id of an imported ShareX
-  // custom uploader (.sxcu).
+  // custom uploader (.sxcu). The imported uploaders themselves are kept apart,
+  // encrypted: see the uploader store in uploader.cjs.
   upload: {
     destination: 'none',
     copyLink: true,
-    uploaders: [],
   },
 
   // Accent colour follows the one chosen in Windows unless overridden.
@@ -127,6 +127,8 @@ const DEFAULTS = {
     // Read the text out of every capture in the background, so the library can
     // be searched by what was on screen.
     indexText: true,
+    // Look for a new release on GitHub at start-up and every few hours.
+    checkForUpdates: true,
   },
 };
 

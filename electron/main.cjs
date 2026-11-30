@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 
+const logger = require('./lib/logger.cjs');
 const settings = require('./lib/settings.cjs');
 const history = require('./lib/history.cjs');
 const tasks = require('./lib/tasks.cjs');
@@ -18,17 +19,31 @@ const pin = require('./lib/pin.cjs');
 const recorder = require('./lib/recorder.cjs');
 const redact = require('./lib/redact.cjs');
 const uploader = require('./lib/uploader.cjs');
+const updater = require('./lib/updater.cjs');
+const report = require('./lib/report.cjs');
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
   process.exit(0);
 }
 
+logger.start();
+
 app.setAppUserModelId('com.snapture.app');
 // The overlay must be able to sit above everything, including full-screen apps.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 // The confirmation chime has no user gesture behind it.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+// Every page is the app's own and never changes page or opens windows, so any
+// attempt to (a link, a dropped file, window.open) is refused. A link the app
+// means to open goes through app:open-external, to the browser.
+app.on('web-contents-created', (_event, contents) => {
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.on('will-navigate', (event) => event.preventDefault());
+  contents.on('will-redirect', (event) => event.preventDefault());
+  contents.on('will-attach-webview', (event) => event.preventDefault());
+});
 
 let tray = null;
 let quitting = false;
@@ -57,6 +72,7 @@ app.whenReady().then(() => {
   // warmed when a capture starts and let go again once things go quiet.
   flow.warmUp({ userPresent: !startsInTray() });
   theme.watch();
+  updater.start({ changed: refreshTrayMenu });
 
   // A hotkey Windows refused is usually fixed in Windows Settings, and the user
   // comes straight back here afterwards. Try again then, rather than leaving
@@ -188,9 +204,13 @@ function refreshTrayMenu() {
   const keys = cfg.hotkeys;
   const seconds = cfg.delaySeconds;
   const recording = recorder.active();
+  const update = updater.status();
   tray.setContextMenu(
     Menu.buildFromTemplate([
       ...(recording ? [{ label: 'Stop recording', click: () => recorder.stop() }, { type: 'separator' }] : []),
+      ...(update.state === 'ready'
+        ? [{ label: `Restart to install ${update.version}`, click: () => updater.installNow() }, { type: 'separator' }]
+        : []),
       { label: 'Capture region', accelerator: keys.captureRegion, click: () => flow.startRegionCapture() },
       { label: 'Capture entire screen', accelerator: keys.captureFullscreen, click: () => flow.captureFullscreen() },
       { label: 'Capture active window', accelerator: keys.captureActiveWindow, click: () => flow.captureActiveWindow() },
@@ -213,7 +233,17 @@ function refreshTrayMenu() {
       ...(pin.count() ? [{ label: 'Close floating captures', click: () => pin.closeAll() }] : []),
       { type: 'separator' },
       { label: 'Open Snapture', click: () => openMainWindow() },
-      { label: 'Open captures folder', click: () => shell.openPath(settings.load().saveFolder) },
+      { label: 'Open captures folder', click: () => openCaptureFolder() },
+      {
+        label: 'Help',
+        submenu: [
+          { label: 'Check for updates', enabled: update.state !== 'checking', click: () => updater.check({ manual: true }) },
+          { label: 'Report a bug…', click: () => report.open() },
+          { label: 'Open log folder', click: () => logger.openFolder() },
+          { type: 'separator' },
+          { label: `Version ${app.getVersion()}`, enabled: false },
+        ],
+      },
       { type: 'separator' },
       {
         label: 'Quit',
@@ -355,33 +385,24 @@ ipcMain.handle('editor:fit-window', (event, size = {}) => {
   const win = senderWindow(event);
   if (!win || win.isDestroyed()) return null;
 
+  // imageWidth/imageHeight already include the stage padding around the picture.
   const imageWidth = Math.max(1, Math.round(size.imageWidth ?? 0));
   const imageHeight = Math.max(1, Math.round(size.imageHeight ?? 0));
   const chrome = Math.max(0, Math.round(size.chromeHeight ?? 0));
-  const MIN_WIDTH = 340;
-
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-  const scale = Math.min(
-    1,
-    (area.width * 0.94) / imageWidth,
-    (area.height * 0.94 - chrome) / imageHeight,
-  );
+  // The notch never wraps, so the window must never be narrower than it.
+  const minWidth = Math.min(area.width, Math.max(360, Math.round(size.minWidth ?? 0)));
+  const minHeight = Math.min(area.height, chrome + 160);
 
-  const viewWidth = Math.max(1, Math.round(imageWidth * scale));
-  const viewHeight = Math.max(1, Math.round(imageHeight * scale));
-  const width = Math.max(MIN_WIDTH, viewWidth);
-  const height = viewHeight + chrome;
+  const scale = Math.min(1, (area.width * 0.94) / imageWidth, (area.height * 0.94 - chrome) / imageHeight);
+  const width = Math.min(area.width, Math.max(minWidth, Math.round(imageWidth * scale)));
+  const height = Math.min(area.height, Math.max(minHeight, Math.round(imageHeight * scale) + chrome));
 
-  // Clear the old limits first, or the new size may be clamped by them.
-  win.setMaximumSize(0, 0);
-  win.setMinimumSize(1, 1);
   win.setAspectRatio(0);
+  win.setMaximumSize(0, 0);
+  win.setMinimumSize(minWidth, minHeight);
+  win.setResizable(true);
   win.setContentSize(width, height);
-  win.setMaximumSize(width, height);
-  win.setMinimumSize(Math.min(MIN_WIDTH, width), Math.min(200, height));
-  // Only lock the ratio when the dock is not wider than the picture, otherwise
-  // the lock would fight the minimum width and reintroduce a gap.
-  if (viewWidth >= MIN_WIDTH) win.setAspectRatio(imageWidth / imageHeight, { width: 0, height: chrome });
   win.center();
 
   if (!win.isVisible()) {
@@ -619,6 +640,9 @@ ipcMain.handle('history:edit', async (_event, id) => {
 ipcMain.handle('settings:get', () => settings.load());
 ipcMain.handle('settings:failed-hotkeys', () => failedHotkeys);
 ipcMain.handle('settings:set', (_event, patch) => {
+  // The capture folder is only ever set through the folder picker below, so a
+  // page can't point "Open captures folder" at a program.
+  if (patch && typeof patch === 'object') delete patch.saveFolder;
   const next = settings.save(patch ?? {});
   if (patch?.hotkeys) {
     const failed = registerHotkeys();
@@ -649,7 +673,20 @@ ipcMain.handle('settings:choose-folder', async (event) => {
   settings.save({ saveFolder: filePaths[0] });
   return filePaths[0];
 });
-ipcMain.handle('settings:open-folder', () => shell.openPath(settings.load().saveFolder));
+ipcMain.handle('settings:open-folder', () => openCaptureFolder());
+
+// Opens the capture folder in Explorer, and only ever a folder: openPath would
+// run a program if the setting somehow named one.
+function openCaptureFolder() {
+  const folder = settings.load().saveFolder;
+  try {
+    fs.mkdirSync(folder, { recursive: true });
+    if (!fs.statSync(folder).isDirectory()) return 'Not a folder';
+  } catch (err) {
+    return err.message;
+  }
+  return shell.openPath(folder);
+}
 
 /* --------------------------------------------------------------- app IPC */
 
@@ -730,6 +767,13 @@ ipcMain.on('toast:drag', (event) => toast.drag(event.sender));
 ipcMain.handle('theme:get', () => theme.payload());
 
 ipcMain.handle('app:version', () => app.getVersion());
+ipcMain.handle('app:check-updates', () => updater.check({ manual: true }));
+ipcMain.handle('app:open-logs', () => logger.openFolder());
+ipcMain.handle('app:report-problem', () => {
+  report.open();
+});
+ipcMain.handle('report:info', () => report.info());
+ipcMain.handle('report:send', (_event, input) => report.send(input));
 ipcMain.handle('app:open-external', (_event, url) => {
   if (/^https?:\/\//i.test(url)) shell.openExternal(url);
 });

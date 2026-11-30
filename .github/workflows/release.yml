@@ -1,0 +1,44 @@
+name: Release
+
+# Push a tag that matches the version in package.json, e.g.
+#   git tag v2.0.0-beta.1 && git push origin v2.0.0-beta.1
+# This builds the installer and the portable exe and uploads both, with the
+# latest.yml the auto-updater reads, to a draft GitHub release. Review the
+# draft and publish it: installed copies only see a release once it is
+# published (and, for a -beta version, marked as a pre-release).
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Tag matches package.json
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $version" >&2
+            exit 1
+          fi
+
+      - run: npm ci
+
+      - run: npm test
+
+      - run: npm run release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: false

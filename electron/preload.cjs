@@ -207,5 +207,14 @@ contextBridge.exposeInMainWorld('snapture', {
     version: () => invoke('app:version'),
     quit: () => ipcRenderer.send('app:quit'),
     openExternal: (url) => invoke('app:open-external', url),
+    checkForUpdates: () => invoke('app:check-updates'),
+    openLogs: () => invoke('app:open-logs'),
+    reportProblem: () => invoke('app:report-problem'),
+  },
+
+  // The bug report form: see lib/report.cjs
+  report: {
+    info: () => invoke('report:info'),
+    send: (input) => invoke('report:send', input),
   },
 });

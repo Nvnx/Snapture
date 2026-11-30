@@ -29,12 +29,17 @@ function attachLogging(win, label) {
   });
 }
 
-function baseWebPreferences() {
+// Every window is sandboxed except the region overlay. Its preload starts the
+// capture helper itself (see lib/grab-client.cjs) so a monitor's pixels go from
+// the helper straight into its canvas; that needs child_process, which a
+// sandboxed preload does not get. The overlay loads only the app's own pages
+// and still runs with context isolation and no Node in the page itself.
+function baseWebPreferences({ sandbox = true } = {}) {
   return {
     preload: PRELOAD,
     contextIsolation: true,
     nodeIntegration: false,
-    sandbox: false,
+    sandbox,
     spellcheck: false,
     // Keeps the compiled scripts from the first load on, not the third.
     v8CacheOptions: 'bypassHeatCheck',
@@ -104,7 +109,7 @@ function ensureRegionWindow() {
     alwaysOnTop: true,
     // The overlay holds live screen-capture streams while hidden; Chromium
     // throttles hidden windows hard enough to stall them.
-    webPreferences: { ...baseWebPreferences(), backgroundThrottling: false },
+    webPreferences: { ...baseWebPreferences({ sandbox: false }), backgroundThrottling: false },
   });
 
   win.setAlwaysOnTop(true, 'screen-saver');
@@ -216,6 +221,10 @@ function createEditorWindow() {
     }
   }, 2500);
 
+  const sendMax = () => win.webContents.send('win:maximize-changed', win.isMaximized());
+  win.on('maximize', sendMax);
+  win.on('unmaximize', sendMax);
+
   win.on('closed', () => {
     clearTimeout(fallback);
     refs.editors.delete(win);
@@ -275,4 +284,6 @@ module.exports = {
   hideRegionWindow,
   createEditorWindow,
   pageURL,
+  baseWebPreferences,
+  attachLogging,
 };

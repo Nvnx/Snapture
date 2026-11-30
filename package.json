@@ -1,7 +1,7 @@
 {
   "name": "snapture",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.0.0-beta.1",
   "description": "A fast, no-bloat screen capture and annotation tool for Windows",
   "author": "Nano",
   "license": "MIT",
@@ -14,8 +14,13 @@
     "build": "vite build",
     "dist": "npm run build && electron-builder --win",
     "dist:dir": "npm run build && electron-builder --win --dir",
+    "release": "npm run build && electron-builder --win --publish always",
     "docker:build": "docker compose run --rm build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.cjs"
+  },
+  "dependencies": {
+    "electron-updater": "^6.6.2"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
@@ -32,7 +37,15 @@
       "output": "dist_electron",
       "buildResources": "build"
     },
-    "electronLanguages": ["en-US"],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true
+    },
     "files": [
       "dist/**/*",
       "electron/**/*",
@@ -42,7 +55,15 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "electron/icon.png"
@@ -52,7 +73,19 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "shortcutName": "Snapture"
+      "shortcutName": "Snapture",
+      "artifactName": "Snapture-Setup-${version}.exe"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Nvnx",
+        "repo": "Snapture",
+        "releaseType": "draft"
+      }
+    ],
+    "portable": {
+      "artifactName": "Snapture-${version}-portable.exe"
     }
   }
 }

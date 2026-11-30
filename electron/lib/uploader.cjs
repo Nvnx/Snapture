@@ -11,6 +11,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const settings = require('./settings.cjs');
+const { app, safeStorage } = require('electron');
+const { createWriter } = require('./store.cjs');
 
 // Hosts that need no account, offered out of the box. Both belong to
 // catbox.moe: Catbox keeps files for good, Litterbox for three days.
@@ -49,9 +51,88 @@ const TIMEOUT_MS = 60_000;
 
 /* -------------------------------------------------------- destinations */
 
+/* ------------------------------------------------- the uploader store */
+
+// Imported uploaders often carry an API key or a bearer token in their headers
+// or arguments, so they are kept out of settings.json (which is also sent to
+// every window) and written to a file of their own, encrypted with the Windows
+// user's own key through Electron's safeStorage (DPAPI). A machine where that is
+// not available still works, with the file in plain text, and the file is
+// encrypted the first time it is written on one where it is.
+const STORE_FILE = () => path.join(app.getPath('userData'), 'uploaders.json');
+
+let uploaders = null;
+
+const canEncrypt = () => {
+  try {
+    return safeStorage.isEncryptionAvailable();
+  } catch {
+    return false;
+  }
+};
+
+function serialize() {
+  const json = JSON.stringify(uploaders ?? []);
+  if (canEncrypt()) {
+    return JSON.stringify({ version: 1, encrypted: true, data: safeStorage.encryptString(json).toString('base64') });
+  }
+  console.warn('[upload] safeStorage is not available; custom uploaders are stored unencrypted');
+  return JSON.stringify({ version: 1, encrypted: false, uploaders: uploaders ?? [] }, null, 2);
+}
+
+const writer = createWriter(STORE_FILE, serialize, 'upload');
+
+function readStore() {
+  let raw;
+  try {
+    raw = JSON.parse(fs.readFileSync(STORE_FILE(), 'utf8'));
+  } catch {
+    return null;
+  }
+  if (raw?.encrypted) {
+    try {
+      return JSON.parse(safeStorage.decryptString(Buffer.from(raw.data, 'base64')));
+    } catch (err) {
+      // Encrypted for another Windows account, or the key was reset. The file
+      // is left where it is in case that account comes back.
+      console.error('[upload] could not decrypt the uploader store', err.message);
+      return [];
+    }
+  }
+  if (Array.isArray(raw?.uploaders)) {
+    // Written where encryption was not available: encrypt it now if it is.
+    if (canEncrypt()) setImmediate(() => writer.save());
+    return raw.uploaders;
+  }
+  return null;
+}
+
+function stored() {
+  if (uploaders) return uploaders;
+  uploaders = readStore();
+  // Builds before 2.0.0-beta.1 kept uploaders, keys and all, in settings.json.
+  // Move them across and take them out of there.
+  const legacy = settings.load().upload.uploaders;
+  if (Array.isArray(legacy) && legacy.length) {
+    const have = new Set((uploaders ?? []).map((def) => def.id));
+    uploaders = [...(uploaders ?? []), ...legacy.filter((def) => !have.has(def.id))];
+    writer.save();
+  }
+  if (legacy !== undefined) settings.save({ upload: { uploaders: undefined } });
+  uploaders ??= [];
+  return uploaders;
+}
+
+function store(next) {
+  uploaders = next;
+  writer.save();
+}
+
+/* -------------------------------------------------------- destinations */
+
 // Every destination the user can pick: { id, name, builtIn }.
 function list() {
-  const custom = settings.load().upload.uploaders ?? [];
+  const custom = stored();
   return [
     ...Object.entries(BUILT_IN).map(([id, def]) => ({ id, name: def.Name, builtIn: true })),
     ...custom.map((def) => ({ id: def.id, name: def.Name || 'Custom uploader', builtIn: false })),
@@ -60,7 +141,7 @@ function list() {
 
 function definition(id) {
   if (BUILT_IN[id]) return BUILT_IN[id];
-  return (settings.load().upload.uploaders ?? []).find((def) => def.id === id) ?? null;
+  return stored().find((def) => def.id === id) ?? null;
 }
 
 const configured = () => {
@@ -68,16 +149,34 @@ const configured = () => {
   return id && id !== 'none' && !!definition(id);
 };
 
+// Captures only travel encrypted: https, or plain http to this PC itself.
+function secureURL(url) {
+  if (!url) return false;
+  if (url.protocol === 'https:') return true;
+  return url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+}
+
+function safeURL(text) {
+  try {
+    return new URL(String(text).trim());
+  } catch {
+    return null;
+  }
+}
+
 // Reads .sxcu files and adds them. Resolves with { added, errors }.
 function importFiles(files) {
   const added = [];
   const errors = [];
-  const current = [...(settings.load().upload.uploaders ?? [])];
+  const current = [...stored()];
   for (const file of files) {
     try {
       // Some exporters write a byte-order mark.
       const def = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, ''));
       if (!def || typeof def !== 'object' || !def.RequestURL) throw new Error('no RequestURL in it');
+      if (/^\s*http:/i.test(def.RequestURL) && !secureURL(safeURL(def.RequestURL))) {
+        throw new Error('it uses an unencrypted http address, which would send captures in the clear');
+      }
       const type = String(def.DestinationType ?? 'ImageUploader');
       if (!/Image|File|None/i.test(type)) throw new Error(`it is a ${type}, not an image or file uploader`);
       const entry = { ...def, id: `sxcu-${crypto.randomBytes(4).toString('hex')}`, Name: def.Name || path.basename(file, '.sxcu') };
@@ -94,17 +193,15 @@ function importFiles(files) {
       errors.push(`${path.basename(file)}: ${err.message}`);
     }
   }
-  const patch = { upload: { uploaders: current } };
+  store(current);
   // The first uploader anyone imports is plainly the one they mean to use.
-  if (added.length && settings.load().upload.destination === 'none') patch.upload.destination = added[0].id;
-  settings.save(patch);
+  if (added.length && settings.load().upload.destination === 'none') settings.save({ upload: { destination: added[0].id } });
   return { added, errors };
 }
 
 function remove(id) {
-  const cfg = settings.load().upload;
-  const uploaders = (cfg.uploaders ?? []).filter((def) => def.id !== id);
-  settings.save({ upload: { uploaders, destination: cfg.destination === id ? 'none' : cfg.destination } });
+  store(stored().filter((def) => def.id !== id));
+  if (settings.load().upload.destination === id) settings.save({ upload: { destination: 'none' } });
 }
 
 /* ------------------------------------------------------- the template */
@@ -181,6 +278,7 @@ function buildRequest(def, file) {
   const ctx = { fileName: file.name };
   const method = String(def.RequestMethod || 'POST').toUpperCase();
   const url = new URL(expand(def.RequestURL, ctx));
+  if (!secureURL(url)) throw new Error(`${def.Name || 'This uploader'} uses an unencrypted http address, so the capture was not sent.`);
   for (const [key, value] of Object.entries(def.Parameters ?? {})) url.searchParams.set(key, expand(value, ctx));
   const headers = new Headers();
   for (const [key, value] of Object.entries(def.Headers ?? {})) headers.set(key, expand(value, ctx));
@@ -254,4 +352,4 @@ async function upload(bytes, name, destination = settings.load().upload.destinat
   };
 }
 
-module.exports = { list, definition, configured, importFiles, remove, upload, expand, BUILT_IN };
+module.exports = { list, definition, configured, importFiles, remove, upload, expand, buildRequest, jsonPath, BUILT_IN };

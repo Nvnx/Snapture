@@ -857,6 +857,14 @@ function renderSettings() {
           toggle('g-index', 'Make captures searchable', 'Reads the text in each capture in the background, so the library can find it by what was on screen.', s.general.indexText),
         ], 'Library'),
         panel([
+          toggle('g-updates', 'Check for updates automatically', 'Looks for a new release on GitHub when Snapture starts and every few hours.', s.general.checkForUpdates !== false),
+          row('Check now', '', `
+            <button class="btn" id="check-updates">Check for updates</button>`),
+          row('Report a bug', 'Sends a short report with the log to the developer. No account needed.', `
+            <button class="btn" id="open-logs">Open log folder</button>
+            <button class="btn" id="report-problem">Report a bug</button>`),
+        ], 'Updates and feedback'),
+        panel([
           row('Restore defaults', 'Puts every setting back the way it shipped.', `
             <button class="btn danger" id="reset-settings">Restore</button>`),
           row('Quit Snapture', 'Stops the app and releases its hotkeys.', `
@@ -1012,6 +1020,10 @@ function wireSettings() {
   bindCheck('g-tray', (value) => patch({ general: { closeToTray: value } }));
   el('g-limit').onchange = (event) => patch({ general: { historyLimit: Number(event.target.value) } });
   bindCheck('g-index', (value) => patch({ general: { indexText: value } }));
+  bindCheck('g-updates', (value) => patch({ general: { checkForUpdates: value } }));
+  el('check-updates').onclick = () => window.snapture.app.checkForUpdates();
+  el('open-logs').onclick = () => window.snapture.app.openLogs();
+  el('report-problem').onclick = () => window.snapture.app.reportProblem();
 
   // Restoring throws away everything set here, so it takes a second click.
   const reset = el('reset-settings');

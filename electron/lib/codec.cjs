@@ -35,7 +35,7 @@ function ensureWindow() {
       preload: path.join(__dirname, '..', 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       // It is never shown, and a throttled page would sit on its jobs.
       backgroundThrottling: false,
     },

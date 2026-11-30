@@ -6,7 +6,8 @@ const entry = (p) => fileURLToPath(new URL(p, import.meta.url))
 // One renderer entry point per window: the main window (history + settings),
 // the fullscreen region selector, the annotation editor, the confirmation card,
 // a capture floating on screen, the recording bar (which is also the recorder),
-// and the page that is never shown and only encodes and decodes WebP.
+// the bug report form, and the page that is never shown and only encodes and
+// decodes WebP.
 export default defineConfig({
   root: 'src',
   base: './',
@@ -27,6 +28,7 @@ export default defineConfig({
         codec: entry('./src/codec/index.html'),
         pin: entry('./src/pin/index.html'),
         recorder: entry('./src/recorder/index.html'),
+        report: entry('./src/report/index.html'),
       },
     },
   },

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- The report is sent by the main process; this page talks to nothing remote. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:"
+    />
+    <title>Report a bug</title>
+    <link rel="stylesheet" href="./report.css" />
+  </head>
+  <body class="report-body">
+    <header class="titlebar">
+      <span class="title">Report a bug</span>
+      <span class="spacer"></span>
+      <div class="actions">
+        <button id="win-close" class="close" title="Close"></button>
+      </div>
+    </header>
+
+    <main class="report">
+      <h1>Send a bug report</h1>
+      <p class="sub">A log is included. A note helps us find the problem.</p>
+
+      <textarea id="message" rows="5" placeholder="What happened? (optional)" spellcheck="true" aria-label="What happened (optional)"></textarea>
+      <input id="contact" type="email" placeholder="Email, if you'd like a reply (optional)" aria-label="Email for a reply (optional)" />
+
+      <p class="fine" id="fine"></p>
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+
+      <div class="buttons">
+        <button class="btn" id="cancel">Cancel</button>
+        <button class="btn primary" id="send">Send report</button>
+      </div>
+    </main>
+
+    <script type="module" src="./report.js"></script>
+  </body>
+</html>

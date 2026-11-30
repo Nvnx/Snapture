@@ -187,6 +187,13 @@ function wireChrome() {
   el('act-done').innerHTML = `${icon('check', 15)}<span>Done</span>`;
 
   el('win-min').onclick = () => window.snapture.window.minimize();
+  el('win-max').onclick = () => window.snapture.window.maximize();
+  const paintMax = (maximized) => {
+    el('win-max').innerHTML = icon(maximized ? 'restore' : 'maximize', 12);
+    el('win-max').title = maximized ? 'Restore' : 'Maximize';
+  };
+  paintMax(false);
+  window.snapture.window.onMaximizeChange?.(paintMax);
   el('win-close').onclick = () => window.close();
   el('undo').onclick = undo;
   el('redo').onclick = redo;
@@ -200,9 +207,6 @@ function wireChrome() {
 
   window.addEventListener('resize', () => {
     if (state.fitted) fitToWindow();
-    // Resizing may have re-wrapped the dock; if its height moved, the window
-    // needs fitting again around the new chrome.
-    if (state.source && Math.abs(chromeHeight() - reportedChrome) > 1) fitWindowToImage(false);
   });
 }
 
@@ -215,10 +219,13 @@ function viewScale() {
 // How much the backdrop adds on every side, in image pixels.
 const framePad = () => (state.frame.enabled ? state.frame.padding : 0);
 
+// Breathing room around the picture inside the stage; matches #stage padding.
+const STAGE_PAD = { x: 24 * 2, y: 8 + 24 };
+
 function fitToWindow() {
   if (!state.source) return;
-  const availableW = stageWrap.clientWidth;
-  const availableH = stageWrap.clientHeight;
+  const availableW = Math.max(1, stageWrap.clientWidth - STAGE_PAD.x);
+  const availableH = Math.max(1, stageWrap.clientHeight - STAGE_PAD.y);
   const pad = framePad() * 2;
   const ratio = Math.min(availableW / ((state.crop.w + pad) / dpr), availableH / ((state.crop.h + pad) / dpr), 1);
   state.zoom = Math.max(0.05, ratio);
@@ -226,31 +233,28 @@ function fitToWindow() {
   layout();
 }
 
-// Asks the main process to wrap the window tightly around the picture: the
-// image at 100% plus the dock, with the aspect ratio locked so it can never be
-// dragged out to leave empty space around the image.
-//
-// The dock wraps in narrow windows, so its height depends on the width we are
-// about to ask for. Measure, resize, then re-measure until it settles.
-let reportedChrome = -1;
-let fitPasses = 0;
-
+// Asks the main process to size the window around the picture at 100% plus
+// the notch. The notch never wraps, so its width is the window's minimum:
+// small or oddly shaped captures get a uniform window with the picture centred
+// below the toolbar, and the window stays freely resizable.
 function chromeHeight() {
   return Math.ceil(el('dockbar').getBoundingClientRect().height);
 }
 
-async function fitWindowToImage(reset = true) {
-  if (!state.source) return;
-  if (reset) fitPasses = 0;
-  if (fitPasses > 4) return;
-  fitPasses += 1;
+function chromeWidth() {
+  const bar = el('dockbar');
+  const style = getComputedStyle(bar);
+  const sides = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+  return Math.ceil(el('dock').getBoundingClientRect().width + sides);
+}
 
-  const chrome = chromeHeight();
-  reportedChrome = chrome;
+async function fitWindowToImage() {
+  if (!state.source) return;
   const applied = await window.snapture.editor.fitWindow({
-    imageWidth: Math.round((state.crop.w + framePad() * 2) / dpr),
-    imageHeight: Math.round((state.crop.h + framePad() * 2) / dpr),
-    chromeHeight: chrome,
+    imageWidth: Math.round((state.crop.w + framePad() * 2) / dpr) + STAGE_PAD.x,
+    imageHeight: Math.round((state.crop.h + framePad() * 2) / dpr) + STAGE_PAD.y,
+    chromeHeight: chromeHeight(),
+    minWidth: chromeWidth(),
   });
   if (!applied) return;
   state.fitted = true;

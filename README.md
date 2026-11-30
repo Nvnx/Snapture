@@ -59,11 +59,13 @@ underneath them, annotations included. Full undo/redo (`Ctrl+Z` / `Ctrl+Y`),
 Finish with **Copy** (`Ctrl+C`), **Save as** (`Ctrl+Shift+S`), **Print**, or
 **Done** (`Ctrl+S`) which runs the after-capture pipeline.
 
-The window wraps tightly around the picture: everything lives in one floating
-dock centred at the top, and the window opens at the image's own size with its
-aspect ratio locked and its maximum size pinned, so it can never be dragged out
-to leave empty space around the image. The dock wraps onto extra rows rather
-than forcing a narrow capture into a wider window.
+The tools live in one toolbar that hangs from the top edge like a notch, with
+the picture centred below it. The window opens at the picture's own size (shrunk
+to fit the screen if it has to be) with a little breathing room round it. The
+notch never wraps, so it is the same shape for every capture, and its width is
+the window's minimum: a small or oddly shaped capture gets a window as wide as
+the toolbar, with the picture in the middle. After that the window resizes
+freely and can be maximised; the picture is fitted to whatever room it has.
 
 **After capture** — every shot is committed the instant it is taken: copied to
 the clipboard, written to disk and added to the library. The editor is not part
@@ -189,7 +191,40 @@ across the top of the page.
 **Everything else** — tray icon with the full capture menu (it leads with *Stop
 recording* while one runs), rebindable hotkeys, close-to-tray, start with Windows.
 
-## Running it
+## Download
+
+Grab the latest build from the
+[Releases page](https://github.com/Nvnx/Snapture/releases). There are two:
+
+- **`Snapture-Setup-<version>.exe`**: the installer. It updates itself: new
+  versions download in the background and install when Snapture quits (or
+  straight away, from the prompt or *Restart to install* in the tray menu).
+- **`Snapture-<version>-portable.exe`**: one exe, nothing to install. Run it
+  from anywhere. It cannot update itself, so it tells you when a new version is
+  out and links to the download.
+
+The builds are not code-signed yet, so Windows SmartScreen will say it does not
+recognise the app the first time. Click *More info*, then *Run anyway*. If you
+would rather not trust a binary, build it yourself from this source (below).
+
+Settings > General > *Check for updates automatically* turns the update check
+off. *Check for updates* in the tray's Help menu runs one by hand.
+
+### Reporting a problem
+
+Snapture keeps a log at `%APPDATA%\Snapture\logs\main.log`, plus crash dumps in
+`logs\crashes` if it ever crashes outright. Nothing leaves your PC unless you send
+a report.
+
+*Report a bug* (Settings > General, or the tray's Help menu) opens a small form.
+No account is needed. **Send report** sends a log, and a note and an email address
+for a reply are optional. The log holds the Snapture and Windows versions, your
+displays and the end of `main.log`, with your user folder, user name and PC name
+replaced by placeholders. It goes to `https://nvnx.dev/api/bug-report`; set
+`SNAPTURE_BUG_API` to send it somewhere else, for example a local test server.
+Crash dumps are not sent: *Open log folder* shows where they are.
+
+## Running it from source
 
 ```bash
 npm install
@@ -201,6 +236,15 @@ npm run dev
 
 `npm run dev` starts Vite and Electron together with live reload.
 
+```bash
+npm test
+```
+
+runs the unit tests (Node's built-in test runner, no extra dependencies):
+filename patterns, the ShareX uploader templates and the encrypted uploader
+store, secret detection, and scrolling-capture stitching. CI runs them and a
+packaged build on every push.
+
 ## Building the installer
 
 Natively on Windows:
@@ -209,7 +253,21 @@ Natively on Windows:
 npm run dist
 ```
 
-The NSIS installer lands in `dist_electron/`.
+The NSIS installer and the portable exe land in `dist_electron/`.
+
+### Publishing a release
+
+Bump `version` in `package.json`, commit, then push a tag that matches it:
+
+```bash
+git tag v2.0.0-beta.1
+git push origin v2.0.0-beta.1
+```
+
+The *Release* workflow builds both exes and uploads them, with the `latest.yml`
+the updater reads, to a **draft** GitHub release. Publish the draft to ship it.
+A `-beta` version should be marked as a pre-release: beta builds look for
+pre-releases, and stable builds ignore them.
 
 ### Reproducible build in Docker
 
@@ -258,7 +316,9 @@ electron/
     gif-worker.cjs   the GIF encoder, on a worker thread
     scroll.cjs       scrolling capture: the wheel helper and the stitcher
     redact.cjs       finding secrets in a capture and covering them
-    uploader.cjs     uploads, and ShareX .sxcu custom uploaders
+    uploader.cjs     uploads, and ShareX .sxcu custom uploaders (encrypted at rest)
+    updater.cjs      update checks against GitHub Releases
+    logger.cjs       the log file, crash handlers and local crash dumps
 src/
   main/              dashboard: history grid + settings
   region/            fullscreen region selector
@@ -268,9 +328,18 @@ src/
   recorder/          the recording bar, which is also the recorder
   codec/             the page codec.cjs hands WebP to; never shown
   shared/            theme, accent handling and inline icons
+tests/               unit tests (npm test)
 ```
 
 ## Notes
+
+- **Security.** Every window runs with context isolation and without Node in
+  the page. All of them except the region overlay are also sandboxed. The
+  overlay's preload starts the capture helper itself, so a monitor's pixels go
+  from the helper straight into its canvas, and that needs Node. Imported
+  uploaders, which often hold an API key, are kept out of `settings.json` and
+  encrypted with your Windows account's key (DPAPI, through Electron's
+  `safeStorage`) in `uploaders.json`.
 
 - **`PrintScreen` may refuse to bind.** Windows can reserve the bare key for the
   built-in Snipping Tool. When that happens the Settings tab says so and offers a

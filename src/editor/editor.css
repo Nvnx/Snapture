@@ -9,43 +9,51 @@
 
 /* ------------------------------------------------------------------ dock */
 
+/* The toolbar hangs from the top edge like a notch. It never wraps, so it is
+   the same shape for every capture; the window is never allowed to be
+   narrower than it (see fitWindowToImage) and the picture sits below it. */
 #dockbar {
   flex: none;
   position: relative;
   display: flex;
   justify-content: center;
-  padding: 9px 56px 7px;
+  padding: 0 86px 10px;
   -webkit-app-region: drag;
 }
 
 .dock {
   -webkit-app-region: no-drag;
-  max-width: 100%;
-  display: flex;
-  flex-direction: column;
-  background: rgba(29, 32, 38, 0.96);
+  flex: none;
+  display: grid;
+  background: rgba(29, 32, 38, 0.98);
   border: 1px solid #2f343c;
-  border-radius: 11px;
-  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  border-top: none;
+  border-radius: 0 0 14px 14px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), inset 0 -1px 0 rgba(255, 255, 255, 0.03);
   overflow: hidden;
 }
 
-/* Wrapping keeps the dock inside narrow windows instead of forcing the
-   window - and therefore the image - to be wider than it needs to be. */
 .dock-row {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  white-space: nowrap;
   gap: 3px;
-  padding: 5px 7px;
+  padding: 6px 10px;
 }
 
+/* Takes the width of the main row and never widens the notch itself: the
+   zero width plus min-width 100% keeps it out of the grid's sizing. */
 .dock-row.secondary {
+  width: 0;
+  min-width: 100%;
+  flex-wrap: wrap;
+  white-space: normal;
   border-top: 1px solid #262a31;
   background: rgba(0, 0, 0, 0.16);
-  gap: 12px;
-  padding: 4px 10px;
+  gap: 6px 12px;
+  padding: 4px 12px;
   min-height: 34px;
 }
 
@@ -107,7 +115,7 @@
 
 #winctl {
   position: absolute;
-  top: 9px;
+  top: 7px;
   right: 8px;
   display: flex;
   gap: 2px;
@@ -255,12 +263,14 @@ input[type='color'] {
 
 /* ------------------------------------------------------------ canvas area */
 
+/* Keep in step with STAGE_PAD in editor.js. */
 #stage {
   flex: 1;
   min-height: 0;
   overflow: auto;
   display: grid;
   place-items: center;
+  padding: 8px 24px 24px;
 }
 
 #canvas-holder {

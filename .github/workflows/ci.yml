@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+jobs:
+  test-and-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm test
+
+      # Packages the app without an installer, to catch a build that would not
+      # start: missing files, a broken vite build, a bad electron-builder config.
+      - run: npm run dist:dir
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
