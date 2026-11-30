@@ -110,7 +110,7 @@ function readStore() {
 function stored() {
   if (uploaders) return uploaders;
   uploaders = readStore();
-  // Builds before 2.0.0-beta.1 kept uploaders, keys and all, in settings.json.
+  // Builds before 1.0.0-beta.1 kept uploaders, keys and all, in settings.json.
   // Move them across and take them out of there.
   const legacy = settings.load().upload.uploaders;
   if (Array.isArray(legacy) && legacy.length) {

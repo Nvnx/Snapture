@@ -260,8 +260,8 @@ The NSIS installer and the portable exe land in `dist_electron/`.
 Bump `version` in `package.json`, commit, then push a tag that matches it:
 
 ```bash
-git tag v2.0.0-beta.1
-git push origin v2.0.0-beta.1
+git tag v1.0.0-beta.1
+git push origin v1.0.0-beta.1
 ```
 
 The *Release* workflow builds both exes and uploads them, with the `latest.yml`
