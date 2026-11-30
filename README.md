@@ -196,10 +196,12 @@ recording* while one runs), rebindable hotkeys, close-to-tray, start with Window
 Grab the latest build from the
 [Releases page](https://github.com/Nvnx/Snapture/releases). There are two:
 
-- **`Snapture-Setup-<version>.exe`**: the installer. It updates itself: new
+- **`Snapture-Setup.exe`**: the installer. It installs Snapture for your account
+  (no admin rights needed) with a Start Menu entry, and you can remove it from
+  **Settings > Apps**. It updates itself: new
   versions download in the background and install when Snapture quits (or
   straight away, from the prompt or *Restart to install* in the tray menu).
-- **`Snapture-<version>-portable.exe`**: one exe, nothing to install. Run it
+- **`Snapture-Portable.exe`**: one exe, nothing to install. Run it
   from anywhere. It cannot update itself, so it tells you when a new version is
   out and links to the download.
 

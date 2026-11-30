@@ -71,10 +71,12 @@
     "nsis": {
       "oneClick": false,
       "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
       "shortcutName": "Snapture",
-      "artifactName": "Snapture-Setup-${version}.exe"
+      "artifactName": "Snapture-Setup.exe"
     },
     "publish": [
       {
@@ -85,7 +87,7 @@
       }
     ],
     "portable": {
-      "artifactName": "Snapture-${version}-portable.exe"
+      "artifactName": "Snapture-Portable.exe"
     }
   }
 }

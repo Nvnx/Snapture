@@ -61,6 +61,7 @@ const startsInTray = () => process.argv.includes('--minimized') || settings.load
 app.whenReady().then(() => {
   adoptLegacyUserData();
   settings.load();
+  adoptSetupChoices();
   createTray();
   registerHotkeys();
   applyLaunchOnStartup();
@@ -283,6 +284,24 @@ function registerHotkeys() {
   if (failed.length) console.warn('[hotkeys] could not register:', failed.join(', '));
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send('settings:changed', settings.load());
   return failed;
+}
+
+// The setup's "Start Snapture when I sign in" box (build/installer.nsh) leaves
+// its answer here for the first run after an install. Read once, then gone.
+function adoptSetupChoices() {
+  const file = path.join(app.getPath('userData'), 'setup-startup.txt');
+  let choice;
+  try {
+    choice = fs.readFileSync(file, 'utf8').trim();
+  } catch {
+    return;
+  }
+  try {
+    fs.unlinkSync(file);
+  } catch {}
+  if (choice === 'on' || choice === 'off') {
+    settings.save({ general: { launchOnStartup: choice === 'on' } });
+  }
 }
 
 function applyLaunchOnStartup() {
