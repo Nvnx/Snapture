@@ -257,17 +257,25 @@ The NSIS installer and the portable exe land in `dist_electron/`.
 
 ### Publishing a release
 
-Bump `version` in `package.json`, commit, then push a tag that matches it:
+The two branches carry different versions:
+
+- **`main`** is stable. Its `version` in `package.json` has no suffix, e.g. `1.0.0`.
+- **`dev`** is the beta. Its version keeps a `-beta.N` suffix, e.g. `1.1.0-beta.1`.
+
+When `dev` is merged into `main`, set the version on `main` back to the plain
+number before tagging. To release, commit the version, then push a tag that
+matches it from that branch:
 
 ```bash
-git tag v1.0.0-beta.1
-git push origin v1.0.0-beta.1
+git tag v1.0.0            # on main: a stable release
+git push origin v1.0.0
 ```
 
 The *Release* workflow builds both exes and uploads them, with the `latest.yml`
 the updater reads, to a **draft** GitHub release. Publish the draft to ship it.
-A `-beta` version should be marked as a pre-release: beta builds look for
-pre-releases, and stable builds ignore them.
+Mark a `-beta` release as a pre-release: beta builds look for pre-releases, and
+stable builds ignore them. A beta install moves to the stable release once that
+version is out, since `1.1.0` is newer than `1.1.0-beta.N`.
 
 ### Reproducible build in Docker
 
