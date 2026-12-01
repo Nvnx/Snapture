@@ -172,3 +172,15 @@ encrypted with your Windows account's key (DPAPI, through Electron's
 - Scrolling capture moves the mouse to the middle of the selection to scroll
   it, and puts it back afterwards. The input helper is another scrap of C#,
   built on first use like the others.
+
+## Releases
+
+`main` holds stable versions (`1.0.0`) and `dev` holds betas (`1.1.0-beta.1`).
+Pushing a tag that matches the version in `package.json` builds a release: a
+stable tag goes to a draft to review and publish, and a beta tag is published
+as a pre-release.
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```

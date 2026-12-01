@@ -1,18 +1,22 @@
-# Snapture
+# <img src="logo.png" alt="" width="36" align="top"> Snapture
 
 A fast screen capture and annotation tool for Windows, in the spirit of ShareX but without the bloat.
 
 ![The Snapture library, with captures grouped by day](marketing/screenshots/01-library.png)
 
-Press `PrintScreen`, drag over what you want, and it's on your clipboard and saved to disk before you've let go of the mouse. From there you can mark it up, hide anything private, record the area instead, or upload it and get a link. Snapture remembers every capture and can find one by the text that was on screen.
+Taking a screenshot to share usually means the Snipping Tool, then Paint to add an arrow, then a hunt through Downloads a week later when you need it again. Snapture does all of it in one place: press `PrintScreen`, drag over what you want, and it's on your clipboard and saved to disk before you've let go of the mouse.
+
+From there you can mark it up, hide anything private, record the area instead, or upload it and get a link. Snapture remembers every capture and can find one by the text that was on screen.
 
 ## Getting started
 
-You need Windows 10 or 11.
+You need Windows 10 or 11. There's nothing to configure.
 
-Download **`Snapture-Setup.exe`** from the [latest release](https://github.com/Nvnx/Snapture/releases/latest) and run it. It installs Snapture for your account (no admin rights needed) with a Start Menu entry, keeps itself up to date, and can be removed from **Settings > Apps**.
+The easiest way is to download **`Snapture-Setup.exe`** from the [latest release](https://github.com/Nvnx/Snapture/releases/latest) and run it. It installs Snapture for your account (no admin rights needed) with a Start Menu entry and an option to start it when you sign in. It keeps itself up to date, and you can remove it from **Settings > Apps**.
 
-**Portable version:** download **`Snapture-Portable.exe`** instead if you don't want anything installed. Run it from any folder. It can't update itself, so it tells you when a new version is out.
+**Portable version:** download **`Snapture-Portable.exe`** instead if you don't want anything installed. Run it from any folder. Your settings and library still go in `%APPDATA%\Snapture`, the same place as the installed version. It can't update itself, so it tells you when a new version is out.
+
+To build it from source instead, see [Building it yourself](#building-it-yourself).
 
 > **Windows SmartScreen says it doesn't recognise the app?** The builds aren't code-signed yet. Click **More info**, then **Run anyway**. If you'd rather not trust a download, [build it yourself](#building-it-yourself).
 
@@ -144,23 +148,34 @@ File names use a pattern such as `%Y-%M-%D_%h-%m-%s`. Click a token in Settings 
 
 ## Updates
 
-The installed version checks for updates when it starts and every few hours. A new version downloads in the background and installs when Snapture quits, or straight away if you choose **Restart now**. The portable version tells you a new version is out and links to the download.
+Snapture checks [GitHub releases](https://github.com/Nvnx/Snapture/releases) shortly after it starts and every six hours after that.
 
-Turn **Check for updates automatically** off in Settings > General. **Check for updates** in the tray's Help menu checks straight away.
+- **The installed version** downloads a new version in the background. It installs when Snapture quits, or straight away if you choose **Restart now**.
+- **The portable version** can't replace itself. It tells you a new version is out and opens the download page.
+- **A copy built from source** never checks. Pull the latest code and build it again.
+
+**Check for updates** in the tray's Help menu checks straight away and tells you the result either way. To stop the automatic checks, turn off **Check for updates automatically** in Settings > General.
 
 Updates only come from stable releases. Releases marked **Pre-release** are betas: newer and less tested, and you have to download them yourself.
 
 ## Bug reports
 
-Choose **Report a bug** in Settings > General or in the tray's Help menu. A small window opens where you can say what happened and leave an email if you'd like a reply. Both are optional, and no account is needed.
+Choose **Report a bug** in Settings > General or in the tray's Help menu. A small window opens where you can say what happened and leave an email if you'd like a reply. Both are optional, so **Send** works with nothing typed. No account is needed.
 
-The report goes to nvnx.dev with a short log: the Snapture and Windows versions, your displays, and the end of Snapture's log. Your user folder, user name and PC name are replaced with placeholders before anything is sent.
+The report goes to nvnx.dev and includes a short log:
+
+- Snapture's version, and whether it's the installed or portable version
+- Your Windows version, and each display's resolution and scale
+- The end of Snapture's log, where it notes errors such as a failed update check
+
+Your profile folder, user name and PC name are replaced with placeholders before anything is sent. If sending fails, the window shows why and keeps what you typed so you can try again.
 
 The log is at `%APPDATA%\Snapture\logs\main.log`. If Snapture ever crashes outright, a crash dump is kept in `logs\crashes` next to it. Crash dumps aren't sent: **Open log folder** shows where they are.
 
 ## Good to know
 
 - **Window detection uses a small helper.** The first time Snapture runs, it builds a tiny helper program with the C# compiler built into Windows. Until that's done, or if your PC won't let it run, Snapture uses PowerShell instead, which is slower.
+- **One copy at a time.** Starting Snapture while it's already running just opens its window.
 - **To quit**, right-click the tray icon and choose **Quit**. Closing the window only hides it.
 - **To uninstall** the installed version, remove Snapture in **Settings > Apps**. For the portable version, quit it and delete the exe. Your settings and library are in `%APPDATA%\Snapture`.
 
@@ -168,23 +183,13 @@ The log is at `%APPDATA%\Snapture\logs\main.log`. If Snapture ever crashes outri
 
 You need [Node.js](https://nodejs.org) 22.
 
-```bash
-npm install
-npm run dev      # run it with live reload
-npm test         # run the unit tests
-npm run dist     # build the installer and portable exe into dist_electron/
-```
+1. Clone this repo.
+2. Run `npm install`.
+3. Run `npm run dev` to start it with live reload, or `npm run dist` to build the installer and portable exe into `dist_electron/`.
 
-No Node on your PC? `docker compose run --rm build` builds the same exes in a container.
+`npm test` runs the unit tests. No Node on your PC? `docker compose run --rm build` builds the same exes in a container.
 
-**Releases.** `main` holds stable versions (`1.0.0`) and `dev` holds betas (`1.1.0-beta.1`). Pushing a tag that matches the version in `package.json` builds a release: a stable tag goes to a draft to review and publish, and a beta tag is published as a pre-release.
-
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
-
-How the code is laid out, how the windows are secured, and why the capture path is built the way it is: [docs/internals.md](docs/internals.md).
+How the code is laid out, how releases are made, how the windows are secured, and why the capture path is built the way it is: [docs/internals.md](docs/internals.md).
 
 ## License
 
