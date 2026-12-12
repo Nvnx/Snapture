@@ -30,6 +30,10 @@ electron/
     gif-worker.cjs   the GIF encoder, on a worker thread
     scroll.cjs       scrolling capture: the wheel helper and the stitcher
     redact.cjs       finding secrets in a capture and covering them
+    qr.cjs           reading a QR code out of a selection (jsQR)
+    inputwatch.cjs   clicks and keys while recording, via low-level hooks in a helper exe
+    trim.cjs         the trimmer window's main-process side: payload, replacing the file;
+                     its 'gif' mode makes a GIF beside a library video instead
     uploader.cjs     uploads, and ShareX .sxcu custom uploaders (encrypted at rest)
     updater.cjs      update checks against GitHub Releases
     logger.cjs       the log file, crash handlers and local crash dumps
@@ -40,7 +44,8 @@ src/
   editor/            annotation editor (scene.js is the shape model + renderer)
   toast/             the capture confirmation card
   pin/               a capture floating on screen
-  recorder/          the recording bar, which is also the recorder
+  recorder/          the recording bar, which is also the recorder (extras.js: clicks, keys, webcam)
+  trim/              the trimmer that can open when a recording stops
   codec/             the page codec.cjs hands WebP to; never shown
   report/            the bug report form
   shared/            theme, accent handling and inline icons
@@ -169,6 +174,28 @@ encrypted with your Windows account's key (DPAPI, through Electron's
   frame, and drops frames that changed nothing.
 - A recording covers one monitor: an area that crosses onto a second one is
   cut where the first ends.
+- **Clicks, keys and the webcam are drawn into the frames**, after the screen,
+  by the recording bar. They are never on the user's screen. A webcam or a
+  fading ring changes the picture while the screen is still, so with any of
+  them on, MP4 frames are drawn on a clock instead of only when the monitor
+  sends one.
+- Clicks and keys come from a third helper exe holding `WH_MOUSE_LL` and
+  `WH_KEYBOARD_LL` hooks. It runs only while a recording that wants them is
+  running, and exits when its stdin closes. Its events are drawn and dropped:
+  nothing is logged. In *Shortcuts* mode a key is shown only with Ctrl, Alt or
+  Win held, or when it is a command key (Esc, Enter, arrows, F-keys), so text
+  being typed never appears. Windows does not pass input aimed at an elevated
+  window to a hook in a normal one, so clicks in such a window are not shown.
+- **Trimming without ffmpeg.** The recording is written to its final path
+  first, so nothing is lost however the trimmer closes. A trimmed GIF is
+  decoded frame by frame with `ImageDecoder` and fed back through the same
+  encoder, which acknowledges each frame so the page cannot run ahead of it. A
+  trimmed MP4 is the kept part played back into a canvas and recorded again with
+  `MediaRecorder`, in real time. Either is written beside the file and renamed
+  over it.
+- **QR codes** are read by jsQR on the main process, only when `Q` is pressed.
+  A small selection is also tried at two and three times the size, since a
+  code drawn one pixel per module is too fine for jsQR to find.
 - Scrolling capture moves the mouse to the middle of the selection to scroll
   it, and puts it back afterwards. The input helper is another scrap of C#,
   built on first use like the others.

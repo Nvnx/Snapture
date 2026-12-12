@@ -34,7 +34,7 @@ const DEFAULTS = {
     // secret - email addresses, API keys, card numbers and the like. Costs the
     // OCR pass up front (about 0.7s), so it is off unless asked for.
     autoRedact: false,
-    // Sends the capture to the destination chosen under Upload, and puts the
+    // Sends the capture to the destination chosen under Uploading, and puts the
     // link on the clipboard in place of the picture.
     upload: false,
   },
@@ -53,6 +53,17 @@ const DEFAULTS = {
     gifMaxWidth: 1280,
     // Puts the file itself on the clipboard, so it pastes into a chat as a file.
     copyFile: true,
+    // Opens the trimmer when a recording stops, to cut its start and end
+    // before it is saved. The bar's scissors button does it for one recording.
+    trim: false,
+    // Drawn into the recording itself, not on the screen. Clicks and keys need
+    // the input helper (inputwatch.cjs) while recording.
+    showClicks: false,
+    // off | shortcuts | all. Shortcuts never shows text being typed.
+    showKeys: 'off',
+    webcam: false,
+    webcamCorner: 'bottom-right', // top-left | top-right | bottom-left | bottom-right
+    webcamSize: 'medium', // small | medium | large
   },
 
   // Where uploads go. 'none', a built-in host, or the id of an imported ShareX
@@ -111,6 +122,7 @@ const DEFAULTS = {
   hotkeys: {
     captureRegion: 'PrintScreen',
     captureFullscreen: 'Ctrl+PrintScreen',
+    captureAllMonitors: '',
     captureActiveWindow: 'Alt+PrintScreen',
     captureLastRegion: 'Ctrl+Shift+PrintScreen',
     // Opens the overlay ready to record; pressed again while recording, stops.

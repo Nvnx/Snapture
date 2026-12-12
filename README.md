@@ -30,6 +30,7 @@ Snapture lives in the tray. Press `PrintScreen` to take your first capture.
 | --- | --- |
 | A region | `PrintScreen` |
 | The whole screen | `Ctrl+PrintScreen` |
+| Every monitor in one picture | not set |
 | The active window | `Alt+PrintScreen` |
 | The last region again | `Ctrl+Shift+PrintScreen` |
 | A recording (press again to stop) | `Shift+PrintScreen` |
@@ -45,6 +46,7 @@ Every hotkey can be changed in Settings. All of them are also in the tray menu, 
 | `Enter` | Done: copy and save it |
 | `E` | Open it in the editor |
 | `T` | Copy the text in it instead of the picture |
+| `Q` | Read the QR code in it and copy its link or text |
 | `F` | Float it on top of everything |
 | `R` | Record the area |
 | `S` | Scrolling capture |
@@ -54,7 +56,7 @@ Every hotkey can be changed in Settings. All of them are also in the tray menu, 
 | `Ctrl+A` | Take the whole monitor |
 | Right-click or `Esc` | Cancel |
 
-If you'd rather it capture the moment you let go of the mouse, turn on **Capture on release** in Settings > Region.
+If you'd rather it capture the moment you let go of the mouse, turn on **Capture on release** in Settings > Capture > Selecting.
 
 **After every capture** a small card in the corner says what happened, for example "Copied to clipboard - saved as ….png". Click it to show the file in Explorer, drag its picture straight into a chat or a folder, or press **Edit** to add an arrow after all.
 
@@ -95,21 +97,29 @@ Snapture reads the text in a capture and covers anything that shouldn't leave yo
 - API keys and tokens (OpenAI, Anthropic, Stripe, GitHub, AWS, Slack, Google, GitLab, npm and more)
 - whatever follows a label like `password:` or `api key:`
 
-Press `H` in the editor to add the bars, which you can then move or delete. Or turn on **Hide secrets** in Settings > After capture to check every capture before it's copied or saved. That takes about a second. The bars are solid on purpose: blurred or pixelated text can often be read back.
+Press `H` in the editor to add the bars, which you can then move or delete. Or turn on **Hide secrets** in Settings > Capture > After capture to check every capture before it's copied or saved. That takes about a second. The bars are solid on purpose: blurred or pixelated text can often be read back.
 
 ## More ways to capture
 
 **Float on screen.** `F` keeps the selection on top of everything, exactly where it was, as a reference while you work. Drag it around, scroll to zoom, `Ctrl+scroll` to fade it, and double-click or `Esc` to close it. Right-click it to copy, save or edit it. Nothing is saved unless you ask.
 
-**Record.** `R` records the area as an MP4 or a GIF, with nothing extra to install. A small bar shows the time, with pause, stop and discard buttons. Pressing the hotkey again or clicking the tray icon also stops it. The file is saved and copied to the clipboard as a file, so it pastes into a chat as an attachment. A recording covers one monitor.
+**Read a QR code.** `Q` reads the QR code in the selection and copies what it says. A link is only copied, never opened. Nothing is saved.
+
+**Record.** `R` records the area as an MP4 or a GIF, with nothing extra to install. A small bar shows the time, with pause, trim, stop and discard buttons. Pressing the hotkey again or clicking the tray icon also stops it. The file is saved and copied to the clipboard as a file, so it pastes into a chat as an attachment. A recording covers one monitor.
+
+**Trim a recording.** The scissors on the recording bar stop it and open the trimmer, or turn on **Trim before saving** in Settings > Capture > Recording to have it open every time. Drag the two handles, or press `I` and `O` at the playhead, then **Save trimmed**. **Save whole** and closing the window keep everything. Trimming a GIF is quick; an MP4 is played through once, so it takes as long as the part you keep.
+
+**Make a GIF from a video.** Right-click an MP4 in the library and choose **Make a GIF**. Keep all of it, or drag the handles to the part you want, then **Make GIF**. The video plays through once, and the GIF is saved next to it at the GIF frame rate and size limit, and added to the library. The video is left as it is.
+
+**Clicks, keys and webcam.** Settings > Capture > Recording can draw a ring wherever you click, show the keys you press, and put your webcam in a round bubble in a corner. They go into the recording only, not on your screen. Keys can show shortcuts only, which never shows what you type, or every key, which would also show a password typed while recording. Clicks and keys use another small helper, built the first time you need it, that watches input only while such a recording runs.
 
 **Scrolling capture.** `S` scrolls the window under the selection and stitches the page into one tall picture. A sticky header or footer appears only once. It stops at the bottom of the page, or when you press `Esc`.
 
-**Timed capture.** Counts down from 3 seconds (1 to 15 in Settings), then captures a region, the screen or the active window. Click the countdown to cancel it.
+**Timed capture.** Counts down from 3 seconds (1 to 15 in Settings > Capture > Selecting), then captures a region, the screen, every monitor or the active window. Click the countdown to cancel it.
 
 ## Uploading
 
-Pick where captures go in Settings > Upload, then turn on **Upload it** in Settings > After capture. Each capture is then uploaded and its link copied. You can also upload any capture from its right-click menu in the library.
+Turn on **Upload it** in Settings > Capture > After capture and pick a destination just below it. Each capture is then uploaded and its link copied. You can also upload any capture from its right-click menu in the library.
 
 | Destination | Account | Kept for |
 | --- | --- | --- |
@@ -119,7 +129,7 @@ Pick where captures go in Settings > Upload, then turn on **Upload it** in Setti
 
 Anyone with an upload's link can open it, so don't upload anything private to Catbox or Litterbox.
 
-Coming from ShareX? **Import** your `.sxcu` files in Settings > Upload and they work as before. Their keys are stored encrypted with your Windows account.
+Coming from ShareX? **Import** your `.sxcu` files in Settings > Capture > After capture, under Uploading, and they work as before. Their keys are stored encrypted with your Windows account.
 
 ## The library
 
@@ -135,16 +145,14 @@ Open **Settings** at the bottom left of the window.
 
 | Tab | What's there |
 | --- | --- |
-| Saving | Where captures are saved, the file name pattern, and PNG, JPEG or WebP |
-| After capture | Copy, save, upload, hide secrets, the confirmation card and its sound, always open the editor |
-| Region | The magnifier, crosshair, window detection, capture on release, the timed capture countdown |
-| Recording | MP4 or GIF, frame rate |
-| Upload | The destination, and importing ShareX uploaders |
-| Appearance | Follow the Windows accent colour, or pick your own |
+| Capture > After capture | Copy, save, upload (destination and ShareX uploaders), hide secrets, the confirmation card and its sound, always open the editor |
+| Capture > Selecting | Window detection, capture on release, the magnifier, crosshair, readout and dimming, the timed capture countdown |
+| Capture > Recording | MP4 or GIF and its frame rate, clicks, keys and webcam, trim before saving, copy the file |
+| Files | Where captures are saved, the file name pattern, and PNG, JPEG or WebP |
 | Hotkeys | Change any hotkey |
-| General | Start with Windows, close to tray, history limit, search, updates and bug reports |
+| General | Start with Windows, the tray, the accent colour, history limit, search, updates and bug reports |
 
-File names use a pattern such as `%Y-%M-%D_%h-%m-%s`. Click a token in Settings > Saving to add it.
+File names use a pattern such as `%Y-%M-%D_%h-%m-%s`. Click a token in Settings > Files to add it.
 
 ## Updates
 
@@ -193,4 +201,4 @@ How the code is laid out, how releases are made, how the windows are secured, an
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). QR codes are read with [jsQR](https://github.com/cozmo/jsQR) (Apache-2.0).

@@ -404,10 +404,14 @@ parentPort.on('message', (msg) => {
       const px = new Uint32Array(aligned.buffer, aligned.byteOffset, width * height);
       lastTime = msg.t;
       const frame = encodeFrame(px);
-      if (!frame) return;
-      flushPending(msg.t);
-      pending = { ...frame, t: msg.t };
-      prev = px;
+      if (frame) {
+        flushPending(msg.t);
+        pending = { ...frame, t: msg.t };
+        prev = px;
+      }
+      // The trimmer feeds frames as fast as it can decode them, so it waits
+      // for each to be taken; a recording, which arrives in real time, does not.
+      if (msg.ack) parentPort.postMessage({ type: 'ack' });
       return;
     }
     if (msg.type === 'end') {

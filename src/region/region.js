@@ -579,6 +579,7 @@ function buildToolbar() {
     <button data-mode="record" title="Record this area (R)">${icon('record', 15)}<span>Record</span></button>
     <button data-mode="scroll" title="Scrolling capture: scroll the window and stitch it into one long picture (S)">${icon('scroll', 15)}<span>Scroll</span></button>
     <button data-mode="text" title="Extract the text in the selection (T)">${icon('text', 15)}<span>Extract</span></button>
+    <button data-mode="qr" title="Read the QR code in the selection and copy its link or text (Q)">${icon('qr', 15)}<span>QR</span></button>
     <button data-mode="done" title="Copy and save (Enter)">${icon('check', 16)}<span>Done</span></button>
     <button data-mode="edit" title="Open in the editor (E)">${icon('edit', 15)}<span>Edit</span></button>`;
   paintToolbar();
@@ -912,6 +913,7 @@ window.addEventListener('keydown', (event) => {
   if (key === 'Enter') return confirmSelection({ mode: defaultMode() });
   if (key === 'e' || key === 'E') return confirmSelection({ mode: 'edit' });
   if (key === 't' || key === 'T') return confirmSelection({ mode: 'text' });
+  if ((key === 'q' || key === 'Q') && !event.ctrlKey) return confirmSelection({ mode: 'qr' });
   if ((key === 'f' || key === 'F') && !event.ctrlKey) return confirmSelection({ mode: 'pin' });
   if ((key === 'r' || key === 'R') && !event.ctrlKey) return confirmSelection({ mode: 'record' });
   if ((key === 's' || key === 'S') && !event.ctrlKey) return confirmSelection({ mode: 'scroll' });

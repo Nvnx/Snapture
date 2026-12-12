@@ -173,10 +173,17 @@ function grab(dipRect, format = 'bgra') {
   return rect ? client.grab(rect, format) : Promise.resolve(null);
 }
 
+// The same, for a rectangle already in physical pixels: the whole desk, which
+// has no single DIP rectangle when monitors run at different scales.
+function grabPixels(rect, format = 'bgra') {
+  return ready() ? client.grab(rect, format) : Promise.resolve(null);
+}
+
 module.exports = {
   start,
   stop: () => client?.stop(),
   grab,
+  grabPixels,
   ready,
   toPixels,
   // For the overlay, which runs a helper of its own: see grab-client.cjs.
