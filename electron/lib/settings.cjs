@@ -54,7 +54,7 @@ const DEFAULTS = {
     // Puts the file itself on the clipboard, so it pastes into a chat as a file.
     copyFile: true,
     // Opens the trimmer when a recording stops, to cut its start and end
-    // before it is saved. The bar's scissors button does it for one recording.
+    // or crop it before it is saved. The bar's scissors button does it for one recording.
     trim: false,
     // Drawn into the recording itself, not on the screen. Clicks and keys need
     // the input helper (inputwatch.cjs) while recording.
@@ -85,6 +85,8 @@ const DEFAULTS = {
     showMagnifier: true,
     showCrosshair: true,
     showInfo: true,
+    // Drops the words from the selection's buttons; hovering still names them.
+    iconButtons: false,
     detectWindows: true,
     // false = adjust the selection with handles and confirm, ShareX style
     confirmOnRelease: false,
@@ -125,8 +127,6 @@ const DEFAULTS = {
     captureAllMonitors: '',
     captureActiveWindow: 'Alt+PrintScreen',
     captureLastRegion: 'Ctrl+Shift+PrintScreen',
-    // Opens the overlay ready to record; pressed again while recording, stops.
-    recordRegion: 'Shift+PrintScreen',
     scrollCapture: '',
     delayedCapture: '',
   },
@@ -180,7 +180,7 @@ function migrate(loaded, fileVersion) {
     next.afterCapture = { ...next.afterCapture, showNotification: true, playSound: true };
     next.appearance = structuredClone(DEFAULTS.appearance);
   }
-  // v5: recording, scrolling capture and the timer bring hotkeys of their own.
+  // v5: scrolling capture and the timer bring hotkeys of their own.
   // Merging in the defaults supplies them; this only says the file has seen them.
   return next;
 }

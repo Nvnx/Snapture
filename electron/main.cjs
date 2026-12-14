@@ -230,7 +230,6 @@ function refreshTrayMenu() {
       { type: 'separator' },
       {
         label: recording ? 'Stop recording' : 'Record screen',
-        accelerator: keys.recordRegion,
         click: () => flow.startRegionCapture({ intent: 'record' }),
       },
       { label: 'Scrolling capture', accelerator: keys.scrollCapture, click: () => flow.startRegionCapture({ intent: 'scroll' }) },
@@ -271,7 +270,6 @@ function registerHotkeys() {
     [keys.captureAllMonitors, () => flow.captureAllMonitors()],
     [keys.captureActiveWindow, () => flow.captureActiveWindow()],
     [keys.captureLastRegion, () => flow.captureLastRegion()],
-    [keys.recordRegion, () => flow.startRegionCapture({ intent: 'record' })],
     [keys.scrollCapture, () => flow.startRegionCapture({ intent: 'scroll' })],
     [keys.delayedCapture, () => flow.delayed('region')],
   ];

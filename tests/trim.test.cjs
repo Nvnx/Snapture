@@ -152,3 +152,28 @@ function loadTrimModule() {
     Module._load = real;
   }
 }
+
+test('a crop stays inside the picture, on even pixels, and never too small', async () => {
+  const { fullCrop, isCropped, moveCrop, resizeCrop, drawCrop, MIN_CROP } = await import('../src/trim/crop.js');
+  const full = fullCrop(801, 451);
+  assert.deepEqual(full, { x: 0, y: 0, w: 800, h: 450 });
+  assert.equal(isCropped(full, 801, 451), false);
+
+  const box = { x: 100, y: 50, w: 200, h: 100 };
+  assert.equal(isCropped(box, 801, 451), true);
+  assert.deepEqual(moveCrop(box, 11, -500, 801, 451), { x: 112, y: 0, w: 200, h: 100 });
+  assert.deepEqual(moveCrop(box, 9999, 9999, 801, 451), { x: 600, y: 350, w: 200, h: 100 });
+
+  assert.deepEqual(resizeCrop(box, 'se', 9999, 9999, 801, 451), { x: 100, y: 50, w: 700, h: 400 });
+  assert.deepEqual(resizeCrop(box, 'nw', -5, -5, 801, 451), { x: 0, y: 0, w: 300, h: 150 });
+  // Dragged past the far side, a handle stops short of it; the other axis stays.
+  assert.deepEqual(resizeCrop(box, 'w', 9999, 0, 801, 451), { x: 300 - MIN_CROP, y: 50, w: MIN_CROP, h: 100 });
+
+  // Drawn up and to the left gives the same box as down and to the right.
+  const drawn = { x: 100, y: 50, w: 200, h: 100 };
+  assert.deepEqual(drawCrop({ x: 100, y: 50 }, { x: 300, y: 150 }, 801, 451), drawn);
+  assert.deepEqual(drawCrop({ x: 300, y: 150 }, { x: 100, y: 50 }, 801, 451), drawn);
+  assert.deepEqual(drawCrop({ x: 799, y: 449 }, { x: 801, y: 460 }, 801, 451), { x: 800 - MIN_CROP, y: 450 - MIN_CROP, w: MIN_CROP, h: MIN_CROP });
+  // A picture smaller than the minimum can still only be kept whole.
+  assert.deepEqual(resizeCrop(fullCrop(20, 20), 'e', 4, 0, 20, 20), { x: 0, y: 0, w: 20, h: 20 });
+});

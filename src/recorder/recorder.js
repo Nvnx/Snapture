@@ -68,7 +68,7 @@ rec.onStart(async (cfg) => {
   if (cfg.accent) applyAccent(cfg.accent);
   session.format = cfg.format;
   session.trim = cfg.trim === true;
-  document.getElementById('trim').title = session.trim ? 'Stop and trim (the trimmer opens on Stop too)' : 'Stop and trim';
+  document.getElementById('trim').title = session.trim ? 'Stop, then trim or crop (this opens on Stop too)' : 'Stop, then trim or crop';
   formatLabel.textContent = cfg.format === 'gif' ? 'GIF' : 'MP4';
   bar.classList.add('starting');
   try {

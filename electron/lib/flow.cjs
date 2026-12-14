@@ -331,7 +331,7 @@ function noteSlowCapture(info, readyAfter) {
 // 'record' or 'scroll'. The overlay then makes that its default action, the
 // one Enter takes.
 async function startRegionCapture({ intent = null } = {}) {
-  // The record hotkey pressed again while recording stops the recording.
+  // Record picked from a menu while already recording stops the recording.
   if (intent === 'record' && recorder.active()) return recorder.stop();
   if (busy) return null;
   busy = true;

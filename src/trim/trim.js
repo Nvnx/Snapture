@@ -1,6 +1,7 @@
-// The trimmer: cut the start and end off a recording before it is saved.
+// The trimmer: cut the start and end off a recording, or crop its picture,
+// before it is saved.
 // The recording is already on disk; this page only shows it, lets the two
-// handles be dragged, and makes the shorter version when asked. Main replaces
+// handles and the crop box be dragged, and makes the new version when asked. Main replaces
 // the file with it (see electron/lib/trim.cjs).
 //
 //   MP4  shown in a <video>. Trimming plays the kept part back into a canvas
@@ -15,6 +16,7 @@
 import { icon } from '../shared/icons.js';
 import { followSystemAccent } from '../shared/accent.js';
 import { clampRange, moveHandle, isTrimmed, formatTime, framesInRange, frameAt, gifSizeOf } from './range.js';
+import { fullCrop, isCropped, moveCrop, resizeCrop, drawCrop } from './crop.js';
 
 const api = window.snapture.trim;
 const el = (id) => document.getElementById(id);
@@ -23,6 +25,9 @@ const gifCanvas = el('gif');
 const timeline = el('timeline');
 const playButton = el('play');
 const status = el('status');
+const cropButton = el('crop');
+const cropLayer = el('crop-layer');
+const cropBox = el('crop-box');
 
 const MP4_TYPES = [
   'video/mp4;codecs=avc1.640028',
@@ -41,6 +46,11 @@ const state = {
   format: 'mp4',
   duration: 0,
   range: { start: 0, end: 0 },
+  // The picture's own size, and the part of it kept. The box is remembered
+  // while cropping is switched off, but only counts while it is on.
+  size: { width: 0, height: 0 },
+  crop: { x: 0, y: 0, w: 0, h: 0 },
+  cropping: false,
   playhead: 0,
   playing: false,
   busy: false,
@@ -84,7 +94,7 @@ async function load() {
   }
   state.mode = job.mode === 'gif' ? 'gif' : 'trim';
   state.gifMaxWidth = job.gifMaxWidth || 1280;
-  el('title').textContent = state.mode === 'gif' ? `Make a GIF from ${job.name}` : `Trim ${job.name}`;
+  el('title').textContent = state.mode === 'gif' ? `Make a GIF from ${job.name}` : `Trim or crop ${job.name}`;
   if (state.mode === 'gif') enterGifMode();
   state.format = job.format;
   state.fps = job.fps || 30;
@@ -96,6 +106,10 @@ async function load() {
     return;
   }
   el('loading').hidden = true;
+  state.size = state.gif
+    ? { width: state.gif.width, height: state.gif.height }
+    : { width: video.videoWidth, height: video.videoHeight };
+  state.crop = fullCrop(state.size.width, state.size.height);
   state.ready = true;
   state.range = clampRange({ start: 0, end: state.duration }, state.duration);
   paint();
@@ -192,9 +206,14 @@ function paint() {
   el('handle-start').setAttribute('aria-valuetext', formatTime(start));
   el('handle-end').setAttribute('aria-valuetext', formatTime(end));
   el('times').textContent = `${formatTime(start)} – ${formatTime(end)}  ·  ${formatTime(end - start)} of ${formatTime(state.duration)}`;
-  const trimmed = isTrimmed(state.range, state.duration);
-  // A GIF can be made of the whole video; a trim needs something cut.
-  el('save').disabled = state.busy || !state.ready || (!trimmed && state.mode !== 'gif');
+  // A GIF can be made of the whole video; a save needs something cut.
+  el('save').disabled = state.busy || !state.ready || (!isChanged() && state.mode !== 'gif');
+  if (state.mode !== 'gif') {
+    el('save').textContent = cropped() ? 'Save changes' : 'Save trimmed';
+    el('save').title = cropped() ? 'Save the cropped picture, from handle to handle (Enter)' : 'Save only the part between the handles (Enter)';
+  }
+  cropButton.disabled = state.busy || !state.ready;
+  paintCrop();
   el('keep').disabled = state.busy;
   el('discard').disabled = state.busy;
   playButton.disabled = state.busy || !state.ready;
@@ -207,6 +226,111 @@ function setPlayhead(ms, { show = true } = {}) {
   if (state.gif) showGif(state.playhead);
   else video.currentTime = state.playhead / 1000;
 }
+
+/* ------------------------------------------------------------ cropping */
+
+const cropped = () => state.cropping && isCropped(state.crop, state.size.width, state.size.height);
+const isChanged = () => cropped() || isTrimmed(state.range, state.duration);
+
+// What an export reads from each frame: the crop, or the picture as it is.
+function sourceRect() {
+  return cropped() ? state.crop : { x: 0, y: 0, w: state.size.width, h: state.size.height };
+}
+
+// Where the picture sits in the stage, and how much it is scaled down. Asked of
+// the layout each time, since the window can be resized.
+function pictureBox() {
+  const box = (state.gif ? gifCanvas : video).getBoundingClientRect();
+  const layer = cropLayer.getBoundingClientRect();
+  const scale = Math.min(box.width / state.size.width, box.height / state.size.height) || 1;
+  return {
+    scale,
+    x: box.left - layer.left + (box.width - state.size.width * scale) / 2,
+    y: box.top - layer.top + (box.height - state.size.height * scale) / 2,
+  };
+}
+
+function paintCrop() {
+  cropLayer.hidden = !state.cropping;
+  cropButton.classList.toggle('on', state.cropping);
+  cropButton.setAttribute('aria-pressed', String(state.cropping));
+  cropButton.title = state.cropping ? 'Turn the crop off and keep the whole picture (C)' : 'Crop the picture (C)';
+  if (!state.cropping) return;
+  const at = pictureBox();
+  const { x, y, w, h } = state.crop;
+  Object.assign(cropBox.style, {
+    left: `${at.x + x * at.scale}px`,
+    top: `${at.y + y * at.scale}px`,
+    width: `${w * at.scale}px`,
+    height: `${h * at.scale}px`,
+  });
+  cropBox.classList.toggle('full', !cropped());
+  el('crop-size').textContent = `${w} x ${h}`;
+}
+
+function toggleCrop() {
+  if (state.busy || !state.ready) return;
+  state.cropping = !state.cropping;
+  paint();
+}
+
+// Drag a handle to resize, the box to move it, or anywhere else to draw a new
+// one. The box covers everything to begin with, so dragging in it draws too.
+cropLayer.addEventListener('pointerdown', (event) => {
+  if (state.busy || event.button !== 0) return;
+  event.preventDefault();
+  cropBox.focus({ preventScroll: true });
+  cropLayer.setPointerCapture(event.pointerId);
+  const { width, height } = state.size;
+  const pointAt = (ev) => {
+    const layer = cropLayer.getBoundingClientRect();
+    const at = pictureBox();
+    return { x: (ev.clientX - layer.left - at.x) / at.scale, y: (ev.clientY - layer.top - at.y) / at.scale };
+  };
+  const edge = event.target.dataset.edge;
+  const moving = !edge && cropped() && cropBox.contains(event.target);
+  const from = pointAt(event);
+  const original = state.crop;
+  let drawing = false;
+  const move = (ev) => {
+    const to = pointAt(ev);
+    if (edge) state.crop = resizeCrop(original, edge, to.x, to.y, width, height);
+    else if (moving) state.crop = moveCrop(original, to.x - from.x, to.y - from.y, width, height);
+    else {
+      // A plain click leaves the box alone.
+      drawing ||= Math.hypot(ev.clientX - event.clientX, ev.clientY - event.clientY) > 4;
+      if (!drawing) return;
+      state.crop = drawCrop(from, to, width, height);
+    }
+    paint();
+  };
+  const up = () => {
+    cropLayer.removeEventListener('pointermove', move);
+    cropLayer.removeEventListener('pointerup', up);
+    cropLayer.removeEventListener('pointercancel', up);
+  };
+  cropLayer.addEventListener('pointermove', move);
+  cropLayer.addEventListener('pointerup', up);
+  cropLayer.addEventListener('pointercancel', up);
+});
+
+// Arrow keys move the box two pixels, or twenty with Shift. With Ctrl they
+// resize it from its right and bottom sides.
+cropBox.addEventListener('keydown', (event) => {
+  const step = event.shiftKey ? 20 : 2;
+  const by = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key];
+  if (!by || state.busy) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const { width, height } = state.size;
+  const { x, y, w, h } = state.crop;
+  state.crop = event.ctrlKey
+    ? resizeCrop(state.crop, by[0] ? 'e' : 's', x + w + by[0], y + h + by[1], width, height)
+    : moveCrop(state.crop, by[0], by[1], width, height);
+  paint();
+});
+
+new ResizeObserver(() => state.ready && paintCrop()).observe(el('stage'));
 
 /* ------------------------------------------------------------- playing */
 
@@ -335,34 +459,35 @@ async function exportGif() {
   const { start, end } = state.range;
   const { frames, length } = framesInRange(g.frames, start, end);
   const canvas = document.createElement('canvas');
-  canvas.width = g.width;
-  canvas.height = g.height;
+  const from = sourceRect();
+  canvas.width = from.w;
+  canvas.height = from.h;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!(await api.gifBegin({ width: g.width, height: g.height }))) throw new Error('The GIF encoder could not start.');
+  if (!(await api.gifBegin({ width: from.w, height: from.h }))) throw new Error('The GIF encoder could not start.');
   let thumbnail = null;
   for (const [n, frame] of frames.entries()) {
     const { image } = await g.decoder.decode({ frameIndex: frame.index });
     ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, g.width, g.height);
-    ctx.drawImage(image, 0, 0);
+    ctx.fillRect(0, 0, from.w, from.h);
+    ctx.drawImage(image, from.x, from.y, from.w, from.h, 0, 0, from.w, from.h);
     image.close();
     if (!n) thumbnail = thumbnailOf(canvas);
-    const { data } = ctx.getImageData(0, 0, g.width, g.height);
+    const { data } = ctx.getImageData(0, 0, from.w, from.h);
     if (!(await api.gifFrame(new Uint8Array(data.buffer), frame.t))) throw new Error('The GIF encoder stopped.');
-    say(`Trimming… ${Math.round(((n + 1) / frames.length) * 100)}%`);
+    say(`Saving… ${Math.round(((n + 1) / frames.length) * 100)}%`);
   }
   return api.gifEnd({ t: length, thumbnail });
 }
 
 async function exportVideo() {
   const { start, end } = state.range;
-  const width = video.videoWidth;
-  const height = video.videoHeight;
+  const from = sourceRect();
+  const { w: width, h: height } = from;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d', { alpha: false });
-  const draw = () => ctx.drawImage(video, 0, 0, width, height);
+  const draw = () => ctx.drawImage(video, from.x, from.y, width, height, 0, 0, width, height);
   const mimeType = MP4_TYPES.find((type) => MediaRecorder.isTypeSupported(type)) ?? '';
   const fps = state.fps;
   const bits = Math.min(40_000_000, Math.max(2_500_000, Math.round(width * height * fps * 0.18)));
@@ -389,7 +514,7 @@ async function exportVideo() {
         stalledSince = performance.now();
       } else if (performance.now() - stalledSince > 5000) {
         clearInterval(timer);
-        reject(new Error('Playback stopped part way, so the trim could not finish.'));
+        reject(new Error('Playback stopped part way, so the recording could not be saved.'));
         return;
       }
       if (!began && t >= start - 40) {
@@ -400,7 +525,7 @@ async function exportVideo() {
       }
       if (began) {
         draw();
-        say(`Trimming… ${Math.min(100, Math.round(((t - start) / (end - start)) * 100))}%`);
+        say(`Saving… ${Math.min(100, Math.round(((t - start) / (end - start)) * 100))}%`);
       }
       if (t >= end || video.ended) {
         clearInterval(timer);
@@ -414,7 +539,7 @@ async function exportVideo() {
   await stopped;
   const type = recorder.mimeType || mimeType;
   const bytes = new Uint8Array(await new Blob(chunks, { type }).arrayBuffer());
-  return api.saveVideo({ bytes, ext: /mp4/.test(type) ? 'mp4' : 'webm', duration: Math.round(end - start), thumbnail });
+  return api.saveVideo({ bytes, ext: /mp4/.test(type) ? 'mp4' : 'webm', duration: Math.round(end - start), thumbnail, width, height });
 }
 
 // Plays the kept part through once, in real time, and hands a frame to the GIF
@@ -422,8 +547,9 @@ async function exportVideo() {
 // busy with the last one is skipped; each frame carries its own time, so the
 // GIF still plays at the right speed.
 async function videoToGif() {
+  const from = sourceRect();
   const { start, end } = state.range;
-  const { width, height } = gifSizeOf(video.videoWidth, video.videoHeight, state.gifMaxWidth);
+  const { width, height } = gifSizeOf(from.w, from.h, state.gifMaxWidth);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -455,7 +581,7 @@ async function videoToGif() {
         return;
       }
       if (t >= start - 40 && t <= end && !sending) {
-        ctx.drawImage(video, 0, 0, width, height);
+        ctx.drawImage(video, from.x, from.y, from.w, from.h, 0, 0, width, height);
         if (!began) thumbnail = thumbnailOf(canvas);
         began = true;
         const { data } = ctx.getImageData(0, 0, width, height);
@@ -508,15 +634,15 @@ function enterGifMode() {
   el('save').onclick = makeGif;
 }
 
-async function saveTrimmed() {
+async function saveChanges() {
   if (state.mode === 'gif') return makeGif();
-  if (state.busy || !state.ready || !isTrimmed(state.range, state.duration)) return;
+  if (state.busy || !state.ready || !isChanged()) return;
   pause();
   setBusy(true);
-  say(state.format === 'gif' ? 'Trimming…' : 'Trimming… this plays the kept part through once.');
+  say(state.format === 'gif' ? 'Saving…' : 'Saving… this plays the kept part through once.');
   try {
     const result = state.format === 'gif' ? await exportGif() : await exportVideo();
-    if (!result?.ok) throw new Error(result?.error || 'The trimmed recording could not be saved.');
+    if (!result?.ok) throw new Error(result?.error || 'The new version could not be saved.');
     say('Saved');
   } catch (err) {
     console.error('[trim] failed', err?.message ?? err);
@@ -552,8 +678,10 @@ el('win-close').innerHTML = icon('close', 14);
 el('win-close').onclick = keep;
 el('keep').onclick = keep;
 el('discard').onclick = discard;
-el('save').onclick = saveTrimmed;
+el('save').onclick = saveChanges;
 playButton.onclick = () => (state.playing ? pause() : play());
+cropButton.innerHTML = `${icon('crop', 15)}Crop`;
+cropButton.onclick = toggleCrop;
 paintPlay();
 paint();
 
@@ -568,12 +696,14 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     if (state.playing) pause();
     else play();
+  } else if (key === 'c' && !event.ctrlKey) {
+    toggleCrop();
   } else if (key === 'i' || key === 'o') {
     state.range = moveHandle(state.range, key === 'i' ? 'start' : 'end', state.playhead, state.duration);
     paint();
   } else if (key === 'enter' && !event.target.closest?.('button')) {
     event.preventDefault();
-    if (state.mode === 'gif' || isTrimmed(state.range, state.duration)) saveTrimmed();
+    if (state.mode === 'gif' || isChanged()) saveChanges();
     else keep();
   } else if ((key === 'arrowleft' || key === 'arrowright') && !event.target.classList?.contains('handle')) {
     event.preventDefault();

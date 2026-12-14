@@ -1,5 +1,5 @@
 // The trimmer: a window that opens when a recording stops, if asked for, to
-// cut its start and end before it joins the library, the clipboard and the
+// cut its start and end or crop its picture before it joins the library, the clipboard and the
 // confirmation card. See src/trim for the page.
 //
 // The recording is already on disk at its final path when this opens, so
@@ -30,7 +30,7 @@ function windowBounds(width, height) {
   const maxW = Math.min(960, area.width * 0.75);
   const maxH = Math.min(560, area.height * 0.6);
   const scale = Math.min(1, maxW / Math.max(1, width), maxH / Math.max(1, height));
-  const w = Math.round(Math.min(area.width, Math.max(600, width * scale + 32)));
+  const w = Math.round(Math.min(area.width, Math.max(740, width * scale + 32)));
   const h = Math.round(Math.min(area.height, Math.max(200, height * scale) + 24 + TITLEBAR + CONTROLS));
   return {
     width: w,
@@ -45,7 +45,7 @@ const mimeFor = (format) => ({ gif: 'image/gif', webm: 'video/webm', mp4: 'video
 // Opens the trimmer on a saved recording and waits for the user. Resolves to
 //   { action: 'keep' }                                  the whole recording
 //   { action: 'discard' }                               delete it
-//   { action: 'trimmed', filePath, duration, thumbnail }
+//   { action: 'trimmed', filePath, duration, thumbnail, width, height }
 // or, in mode 'gif', to
 //   { action: 'keep' }                                  no GIF after all
 //   { action: 'made', filePath, duration, thumbnail, width, height }
@@ -59,12 +59,12 @@ function open({ filePath, duration, width, height, fps, gifWorker, mode = 'trim'
       show: false,
       frame: false,
       resizable: true,
-      minWidth: 560,
+      minWidth: 700,
       minHeight: 360,
       maximizable: false,
       fullscreenable: false,
       backgroundColor: '#16181c',
-      title: mode === 'gif' ? 'Make a GIF' : 'Trim recording',
+      title: mode === 'gif' ? 'Make a GIF' : 'Trim or crop recording',
       icon: path.join(__dirname, '..', 'icon.png'),
       webPreferences: { ...windows.baseWebPreferences(), backgroundThrottling: false },
     });
@@ -155,7 +155,7 @@ async function replace(job, temp, ext) {
   return target;
 }
 
-async function saveVideo(sender, { bytes, ext, duration, thumbnail } = {}) {
+async function saveVideo(sender, { bytes, ext, duration, thumbnail, width, height } = {}) {
   const job = jobOf(sender);
   if (!job) return { ok: false, error: 'The trimmer has closed.' };
   if (!bytes?.byteLength) return { ok: false, error: 'Nothing was recorded.' };
@@ -164,7 +164,7 @@ async function saveVideo(sender, { bytes, ext, duration, thumbnail } = {}) {
     await fs.promises.writeFile(job.temp, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
     const filePath = await replace(job, job.temp, ext);
     job.temp = null;
-    job.settle({ action: 'trimmed', filePath, duration, thumbnail });
+    job.settle({ action: 'trimmed', filePath, duration, thumbnail, width: width || job.width, height: height || job.height });
     return { ok: true };
   } catch (err) {
     console.error('[trim] could not save', err);
@@ -240,7 +240,7 @@ async function gifEnd(sender, { t, thumbnail } = {}) {
     }
     const filePath = await replace(job, job.temp, 'gif');
     job.temp = null;
-    job.settle({ action: 'trimmed', filePath, duration: t, thumbnail });
+    job.settle({ action: 'trimmed', filePath, duration: t, thumbnail, ...job.gifSize });
     return { ok: true };
   } catch (err) {
     console.error('[trim] could not save the GIF', err);

@@ -47,6 +47,7 @@ const state = {
     showMagnifier: true,
     showCrosshair: true,
     showInfo: true,
+    iconButtons: false,
     detectWindows: true,
     dimOpacity: 0.45,
     accentColor: '#4cc2ff',
@@ -567,7 +568,7 @@ function layoutHud() {
 /* --------------------------------------------------------------- toolbar */
 
 // The default action - the accented button, and what Enter does - follows the
-// intent: an ordinary capture finishes on Done, a recording on Record.
+// intent: an ordinary capture finishes on Done, one opened to record on Record.
 // A declaration rather than a const: buildToolbar runs while the module is
 // still loading, before a const this far down would exist.
 function defaultMode() {
@@ -593,13 +594,14 @@ function buildToolbar() {
 
 function paintToolbar() {
   const primary = defaultMode();
+  toolbar.classList.toggle('icons-only', state.options.iconButtons);
   for (const button of toolbar.querySelectorAll('button')) {
     const mode = button.dataset.mode;
     const lead = mode === primary;
     button.classList.toggle('accent', lead);
-    // Record and Scroll are only there when the hotkey for one opened the
-    // overlay, as the way to finish it.
-    if (mode === 'record' || mode === 'scroll') button.hidden = !lead;
+    // Scroll is only there when the overlay was opened for it, as the way to
+    // finish it. Record is always there: it has no hotkey of its own.
+    if (mode === 'scroll') button.hidden = !lead;
     // Each button's own key, or Enter for the one Enter now takes.
     button.dataset.title ??= button.title;
     const base = button.dataset.title;

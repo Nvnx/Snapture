@@ -209,6 +209,16 @@
   cursor: pointer;
 }
 
+.region-toolbar.icons-only button {
+  justify-content: center;
+  width: 32px;
+  padding: 0;
+}
+
+.region-toolbar.icons-only button span {
+  display: none;
+}
+
 .region-toolbar button[hidden] {
   display: none;
 }

@@ -318,7 +318,7 @@ async function finish({ bytes, ext, duration = 0, thumbnail = null, trim: wantsT
   if (!session) return;
   session.stopping = true;
   const ending = cleanup();
-  const size = ending.size ?? { width: ending.rect.width, height: ending.rect.height };
+  let size = ending.size ?? { width: ending.rect.width, height: ending.rect.height };
   let filePath = ending.filePath;
 
   try {
@@ -354,6 +354,8 @@ async function finish({ bytes, ext, duration = 0, thumbnail = null, trim: wantsT
       filePath = result.filePath;
       duration = result.duration ?? duration;
       thumbnail = result.thumbnail ?? thumbnail;
+      // A crop changes the size too.
+      size = { width: result.width ?? size.width, height: result.height ?? size.height };
     }
   }
 

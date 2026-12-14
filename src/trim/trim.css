@@ -18,8 +18,12 @@
 .stage {
   flex: 1;
   min-height: 0;
+  position: relative;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
+  /* Room for the crop handles at the very edge of the picture. */
+  padding: 8px;
   background: var(--bg-sunken);
   border: 1px solid var(--line-soft);
   border-radius: var(--radius);
@@ -39,6 +43,79 @@
   grid-area: 1 / 1;
   margin: 0;
   color: var(--text-dim);
+}
+
+/* ---------------------------------------------------------------- crop */
+
+.crop-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* The shadow is what darkens everything outside the box. */
+.crop-box {
+  position: absolute;
+  outline: 1px solid var(--accent);
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.6);
+  cursor: move;
+}
+
+.crop-box.full {
+  cursor: crosshair;
+}
+
+.crop-box:focus-visible {
+  outline-width: 2px;
+}
+
+.crop-size {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(16, 18, 22, 0.85);
+  font: 11px var(--mono);
+  color: var(--text);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.crop-box i {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  margin: -8px;
+}
+
+.crop-box i::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  background: var(--accent);
+  border: 1px solid #0b0d10;
+}
+
+.crop-box [data-edge*='n'] { top: 0; }
+.crop-box [data-edge*='s'] { bottom: 0; }
+.crop-box [data-edge*='w'] { left: 0; }
+.crop-box [data-edge*='e'] { right: 0; }
+.crop-box [data-edge='n'],
+.crop-box [data-edge='s'] { left: 50%; cursor: ns-resize; }
+.crop-box [data-edge='w'],
+.crop-box [data-edge='e'] { top: 50%; cursor: ew-resize; }
+.crop-box [data-edge='nw'],
+.crop-box [data-edge='se'] { cursor: nwse-resize; }
+.crop-box [data-edge='ne'],
+.crop-box [data-edge='sw'] { cursor: nesw-resize; }
+
+.btn.ghost.on {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: var(--accent);
+  color: var(--text);
 }
 
 /* ------------------------------------------------------------ timeline */
@@ -169,6 +246,10 @@
   opacity: 0.5;
   cursor: default;
   filter: none;
+}
+
+.busy .crop-layer {
+  pointer-events: none;
 }
 
 .busy .timeline,

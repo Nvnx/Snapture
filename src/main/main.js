@@ -692,7 +692,6 @@ const HOTKEY_LABELS = {
   captureActiveWindow: 'Capture active window',
   captureLastRegion: 'Capture last region',
   delayedCapture: 'Timed capture',
-  recordRegion: 'Record screen (again to stop)',
   scrollCapture: 'Scrolling capture',
 };
 
@@ -788,6 +787,7 @@ function renderSettings() {
           toggle('r-magnifier', 'Pixel magnifier', 'A zoomed view around the cursor, for exact edges.', s.region.showMagnifier),
           toggle('r-crosshair', 'Crosshair guides', 'Lines across the screen through the cursor.', s.region.showCrosshair),
           toggle('r-info', 'Readout', 'Position, size and the colour under the cursor.', s.region.showInfo),
+          toggle('r-icons', 'Icon-only buttons', 'Shows Record, Extract, QR, Done and Edit as icons without words. Hover over one to see what it does.', s.region.iconButtons),
           row('Dim strength', 'How dark everything outside the selection gets.', `
             <input type="range" id="r-dim" min="0" max="0.85" step="0.05" value="${s.region.dimOpacity}" />
             <span class="value" id="r-dim-value">${Math.round(s.region.dimOpacity * 100)}%</span>`),
@@ -843,7 +843,7 @@ function renderSettings() {
             </div>`, 'sub', 'id="rec-cam-size-row"'),
         ], 'Show in the recording', 'Drawn into the recording only, never on your screen.'),
         panel([
-          toggle('rec-trim', 'Trim before saving', 'Opens the trimmer every time, to cut the start and end. The scissors on the recording bar do this for one recording.', s.recording.trim),
+          toggle('rec-trim', 'Trim or crop before saving', 'Opens the trimmer every time, to cut the start and end or crop the picture. The scissors on the recording bar do this for one recording.', s.recording.trim),
           toggle('rec-copy', 'Copy the file', 'Paste it straight into a chat or an email as an attachment.', s.recording.copyFile),
         ], 'When it stops'),
       ])}
@@ -1090,6 +1090,7 @@ function wireSettings() {
   bindCheck('r-magnifier', (value) => patch({ region: { showMagnifier: value } }));
   bindCheck('r-crosshair', (value) => patch({ region: { showCrosshair: value } }));
   bindCheck('r-info', (value) => patch({ region: { showInfo: value } }));
+  bindCheck('r-icons', (value) => patch({ region: { iconButtons: value } }));
   bindCheck('r-windows', (value) => patch({ region: { detectWindows: value } }));
   bindCheck('r-confirm', (value) => patch({ region: { confirmOnRelease: value } }));
   bindCheck('r-instant', (value) => patch({ region: { instantCapture: value } }));

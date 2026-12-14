@@ -33,7 +33,6 @@ Snapture lives in the tray. Press `PrintScreen` to take your first capture.
 | Every monitor in one picture | not set |
 | The active window | `Alt+PrintScreen` |
 | The last region again | `Ctrl+Shift+PrintScreen` |
-| A recording (press again to stop) | `Shift+PrintScreen` |
 | A scrolling capture | not set |
 | A timed capture | not set |
 
@@ -105,11 +104,11 @@ Press `H` in the editor to add the bars, which you can then move or delete. Or t
 
 **Read a QR code.** `Q` reads the QR code in the selection and copies what it says. A link is only copied, never opened. Nothing is saved.
 
-**Record.** `R` records the area as an MP4 or a GIF, with nothing extra to install. A small bar shows the time, with pause, trim, stop and discard buttons. Pressing the hotkey again or clicking the tray icon also stops it. The file is saved and copied to the clipboard as a file, so it pastes into a chat as an attachment. A recording covers one monitor.
+**Record.** Select an area as for a screenshot, then click **Record** or press `R`. It records as an MP4 or a GIF, whichever is chosen in Settings > Capture > Recording, with nothing extra to install. A small bar shows the time, with pause, trim, stop and discard buttons. Clicking the tray icon also stops it. The file is saved and copied to the clipboard as a file, so it pastes into a chat as an attachment. A recording covers one monitor.
 
-**Trim a recording.** The scissors on the recording bar stop it and open the trimmer, or turn on **Trim before saving** in Settings > Capture > Recording to have it open every time. Drag the two handles, or press `I` and `O` at the playhead, then **Save trimmed**. **Save whole** and closing the window keep everything. Trimming a GIF is quick; an MP4 is played through once, so it takes as long as the part you keep.
+**Trim or crop a recording.** The scissors on the recording bar stop it and open the trimmer, or turn on **Trim or crop before saving** in Settings > Capture > Recording to have it open every time. Drag the two handles, or press `I` and `O` at the playhead, then **Save trimmed**. To crop, click **Crop** or press `C`, draw a box over the picture, adjust it by its handles, then **Save changes**. **Save whole** and closing the window keep everything. A GIF is quick to save; an MP4 is played through once, so it takes as long as the part you keep.
 
-**Make a GIF from a video.** Right-click an MP4 in the library and choose **Make a GIF**. Keep all of it, or drag the handles to the part you want, then **Make GIF**. The video plays through once, and the GIF is saved next to it at the GIF frame rate and size limit, and added to the library. The video is left as it is.
+**Make a GIF from a video.** Right-click an MP4 in the library and choose **Make a GIF**. Keep all of it, or drag the handles to the part you want and crop it if you like, then **Make GIF**. The video plays through once, and the GIF is saved next to it at the GIF frame rate and size limit, and added to the library. The video is left as it is.
 
 **Clicks, keys and webcam.** Settings > Capture > Recording can draw a ring wherever you click, show the keys you press, and put your webcam in a round bubble in a corner. They go into the recording only, not on your screen. Keys can show shortcuts only, which never shows what you type, or every key, which would also show a password typed while recording. Clicks and keys use another small helper, built the first time you need it, that watches input only while such a recording runs.
 
@@ -146,8 +145,8 @@ Open **Settings** at the bottom left of the window.
 | Tab | What's there |
 | --- | --- |
 | Capture > After capture | Copy, save, upload (destination and ShareX uploaders), hide secrets, the confirmation card and its sound, always open the editor |
-| Capture > Selecting | Window detection, capture on release, the magnifier, crosshair, readout and dimming, the timed capture countdown |
-| Capture > Recording | MP4 or GIF and its frame rate, clicks, keys and webcam, trim before saving, copy the file |
+| Capture > Selecting | Window detection, capture on release, the magnifier, crosshair, readout, icon-only buttons and dimming, the timed capture countdown |
+| Capture > Recording | MP4 or GIF and its frame rate, clicks, keys and webcam, trim or crop before saving, copy the file |
 | Files | Where captures are saved, the file name pattern, and PNG, JPEG or WebP |
 | Hotkeys | Change any hotkey |
 | General | Start with Windows, the tray, the accent colour, history limit, search, updates and bug reports |
