@@ -182,7 +182,7 @@ Updates only come from stable releases. Releases marked **Pre-release** are beta
 
 Choose **Report a bug** in Settings > General or in the tray's Help menu. A small window opens where you can say what happened and leave an email if you'd like a reply. Both are optional, so **Send** works with nothing typed. No account is needed.
 
-The report goes to nvnx.dev and includes a short log:
+The report includes a short log:
 
 - Snapture's version, and whether it's the installed or portable version
 - Your Windows version, and each display's resolution and scale
@@ -209,7 +209,7 @@ You need [Node.js](https://nodejs.org) 22.
 
 `npm test` runs the unit tests. No Node on your PC? `docker compose run --rm build` builds the same exes in a container.
 
-How the code is laid out, how releases are made, how the windows are secured, and why the capture path is built the way it is: [docs/internals.md](docs/internals.md).
+How the code is laid out, how the windows are secured, and why the capture path is built the way it is: [docs/internals.md](docs/internals.md).
 
 ## License
 
