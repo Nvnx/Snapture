@@ -1,8 +1,21 @@
-# <img src="logo.png" alt="" width="36" align="top"> Snapture
+<p align="center">
+  <img src="assets/icon.png" width="88" alt="Snapture">
+</p>
 
-A fast screen capture and annotation tool for Windows, in the spirit of ShareX but without the bloat.
+<h1 align="center">Snapture</h1>
 
-![The Snapture library, with captures grouped by day](marketing/screenshots/01-library.png)
+<p align="center">
+  A fast screen capture and annotation tool for Windows, in the spirit of ShareX but without the bloat.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-111111?style=flat-square" alt="Windows 10 | 11">
+  <img src="https://img.shields.io/badge/Electron-39-111111?style=flat-square" alt="Electron 39">
+</p>
+
+<p align="center">
+  <img src="marketing/screenshots/01-library.png" alt="The Snapture library, with captures grouped by day">
+</p>
 
 Taking a screenshot to share usually means the Snipping Tool, then Paint to add an arrow, then a hunt through Downloads a week later when you need it again. Snapture does all of it in one place: press `PrintScreen`, drag over what you want, and it's on your clipboard and saved to disk before you've let go of the mouse.
 
