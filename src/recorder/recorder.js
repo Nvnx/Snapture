@@ -1,5 +1,6 @@
 import { icon } from '../shared/icons.js';
 import { applyAccent } from '../shared/accent.js';
+import { createExtras } from './extras.js';
 
 // Records one rectangle of one monitor. The monitor comes in as a live capture
 // stream; each new frame has the rectangle cut out of it onto a canvas, and the
@@ -21,6 +22,7 @@ const pauseButton = document.getElementById('pause');
 
 document.getElementById('stop').innerHTML = icon('stop', 14);
 document.getElementById('discard').innerHTML = icon('close', 14);
+document.getElementById('trim').innerHTML = icon('scissors', 14);
 pauseButton.innerHTML = icon('pause', 14);
 
 const MP4_TYPES = [
@@ -46,6 +48,10 @@ const session = {
   pausedFor: 0,
   sampler: 0,
   ticker: 0,
+  painter: 0,
+  extras: null,
+  // Whether stopping opens the trimmer: the setting, or the scissors button.
+  trim: false,
   thumbnail: null,
   stopping: false,
 };
@@ -61,6 +67,8 @@ function paintTime() {
 rec.onStart(async (cfg) => {
   if (cfg.accent) applyAccent(cfg.accent);
   session.format = cfg.format;
+  session.trim = cfg.trim === true;
+  document.getElementById('trim').title = session.trim ? 'Stop, then trim or crop (this opens on Stop too)' : 'Stop, then trim or crop';
   formatLabel.textContent = cfg.format === 'gif' ? 'GIF' : 'MP4';
   bar.classList.add('starting');
   try {
@@ -73,6 +81,7 @@ rec.onStart(async (cfg) => {
 });
 
 rec.onStop(() => stop());
+rec.onInput((event) => session.extras?.onInput(event));
 
 async function begin(cfg) {
   const fps = cfg.format === 'gif' ? cfg.gifFps : cfg.fps;
@@ -127,7 +136,16 @@ async function begin(cfg) {
   session.canvas = canvas;
   session.ctx = ctx;
 
-  const draw = () => ctx.drawImage(video, crop.x, crop.y, crop.w, crop.h, 0, 0, outW, outH);
+  // Clicks, keys and the webcam go on top of the screen in every frame.
+  const extras = createExtras(cfg.extras ?? {}, { width: outW, height: outH, accent: cfg.accent });
+  session.extras = extras;
+  const camera = await extras.startWebcam();
+  if (camera !== true) rec.warn(`The webcam could not be opened: ${camera}`);
+
+  const draw = () => {
+    ctx.drawImage(video, crop.x, crop.y, crop.w, crop.h, 0, 0, outW, outH);
+    extras.draw(ctx);
+  };
   draw();
   session.thumbnail = thumbnailOf(canvas);
 
@@ -156,14 +174,22 @@ async function begin(cfg) {
     recorder.start(1000);
     rec.ready({ width: outW, height: outH, mimeType });
     session.started = performance.now();
-    // A frame is drawn whenever the monitor gives us one; a still screen costs
-    // nothing at all.
-    const onFrame = () => {
-      if (session.stopping) return;
-      if (!session.pausedAt) draw();
+    if (extras.live()) {
+      // A webcam, a click ring or a key fading out changes the picture while
+      // the screen under it stands still, so frames are drawn on a clock.
+      session.painter = setInterval(() => {
+        if (!session.pausedAt && !session.stopping) draw();
+      }, 1000 / fps);
+    } else {
+      // A frame is drawn whenever the monitor gives us one; a still screen
+      // costs nothing at all.
+      const onFrame = () => {
+        if (session.stopping) return;
+        if (!session.pausedAt) draw();
+        video.requestVideoFrameCallback(onFrame);
+      };
       video.requestVideoFrameCallback(onFrame);
-    };
-    video.requestVideoFrameCallback(onFrame);
+    }
   }
 
   bar.classList.remove('starting');
@@ -198,8 +224,9 @@ function togglePause() {
   paintTime();
 }
 
-function stop() {
+function stop({ trim = session.trim } = {}) {
   if (session.stopping) return;
+  session.trimOnFinish = trim;
   if (!session.started) {
     // Asked to stop before anything was recorded: there is nothing to keep.
     teardown();
@@ -215,11 +242,12 @@ function stop() {
   session.duration = duration;
   clearInterval(session.sampler);
   clearInterval(session.ticker);
+  clearInterval(session.painter);
   if (session.recorder) {
     session.recorder.stop();
   } else {
     teardown();
-    rec.finish({ duration, thumbnail: session.thumbnail });
+    rec.finish({ duration, thumbnail: session.thumbnail, trim: session.trimOnFinish });
   }
 }
 
@@ -233,18 +261,22 @@ async function finishVideo(mimeType) {
     ext: /mp4/.test(mimeType) ? 'mp4' : 'webm',
     duration: session.duration,
     thumbnail: session.thumbnail,
+    trim: session.trimOnFinish,
   });
 }
 
 function teardown() {
   clearInterval(session.sampler);
   clearInterval(session.ticker);
+  clearInterval(session.painter);
+  session.extras?.stop();
   for (const track of session.stream?.getTracks() ?? []) track.stop();
   if (session.video) session.video.srcObject = null;
 }
 
 pauseButton.onclick = togglePause;
-document.getElementById('stop').onclick = stop;
+document.getElementById('stop').onclick = () => stop();
+document.getElementById('trim').onclick = () => stop({ trim: true });
 document.getElementById('discard').onclick = () => {
   session.stopping = true;
   teardown();

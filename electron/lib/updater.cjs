@@ -56,8 +56,12 @@ function load() {
   }
   updater.autoDownload = !portable();
   updater.autoInstallOnAppQuit = true;
-  // A beta build follows the beta channel; a stable one does not get betas.
-  updater.allowPrerelease = app.getVersion().includes('-');
+  // Every build, beta included, follows stable releases from main only:
+  // GitHub's "latest release" skips pre-releases. A beta install moves on once
+  // a stable version newer than it is out, and is never downgraded.
+  // (electron-updater turns this on by itself for a -beta version.)
+  updater.allowPrerelease = false;
+  updater.allowDowngrade = false;
 
   updater.on('checking-for-update', () => set('checking'));
   updater.on('update-not-available', () => set('idle', null));

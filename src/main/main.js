@@ -9,18 +9,45 @@ const settingsPanel = el('view-settings');
 let settings = null;
 let items = [];
 
-// The groups of settings. They share one entry in the sidebar and are told
-// apart by a row of tabs across the top of the page.
-const SECTIONS = {
-  capture: { label: 'Saving', icon: 'save', blurb: 'Where captures go and what they are called.' },
-  after: { label: 'After capture', icon: 'bolt', blurb: 'What happens the moment a capture is taken.' },
-  region: { label: 'Region', icon: 'crop', blurb: 'The overlay you draw a selection on.' },
-  recording: { label: 'Recording', icon: 'record', blurb: 'Video and GIF recordings of an area of the screen. Nothing extra to install.' },
-  upload: { label: 'Upload', icon: 'upload', blurb: 'Share a capture as a link. Bring your ShareX custom uploaders with you.' },
-  appearance: { label: 'Appearance', icon: 'drop', blurb: 'The colour Snapture highlights things with.' },
-  hotkeys: { label: 'Hotkeys', icon: 'keyboard', blurb: 'Click a shortcut, then press the keys you want. Esc cancels.' },
-  general: { label: 'General', icon: 'sliders', blurb: 'Startup, the tray and the library.' },
+// The settings share one entry in the sidebar. A row of tabs across the top
+// picks a tab; Capture, which holds the most, is split again by a second row.
+const TABS = {
+  capture: { label: 'Capture', icon: 'region' },
+  files: { label: 'Files', icon: 'save' },
+  hotkeys: { label: 'Hotkeys', icon: 'keyboard' },
+  general: { label: 'General', icon: 'sliders' },
 };
+// Each page of settings, and the tab it sits under.
+const SECTIONS = {
+  'capture-after': {
+    tab: 'capture',
+    label: 'After capture',
+    icon: 'bolt',
+    blurb: 'What happens the moment a capture is taken: where it goes, and what you see.',
+  },
+  'capture-select': {
+    tab: 'capture',
+    label: 'Selecting',
+    icon: 'crop',
+    blurb: 'The overlay you draw a selection on, and the timed capture countdown.',
+  },
+  'capture-record': {
+    tab: 'capture',
+    label: 'Recording',
+    icon: 'record',
+    blurb: 'Video and GIF recordings of an area of the screen. Nothing extra to install.',
+  },
+  files: { tab: 'files', label: 'Files', icon: 'save', blurb: 'Where captures are saved, what they are called, and in which format.' },
+  hotkeys: { tab: 'hotkeys', label: 'Hotkeys', icon: 'keyboard', blurb: 'Click a shortcut, then press the keys you want. Esc cancels.' },
+  general: {
+    tab: 'general',
+    label: 'General',
+    icon: 'sliders',
+    blurb: 'Startup, the look of the app, the library, updates and help.',
+  },
+};
+// The page each tab opens on: the one that was open there last.
+const lastInTab = { capture: 'capture-after', files: 'files', hotkeys: 'hotkeys', general: 'general' };
 // The two pages that show captures: all of them, and the ones kept for good.
 const LIBRARY_VIEWS = {
   library: {
@@ -36,7 +63,7 @@ const LIBRARY_VIEWS = {
 };
 let view = 'library';
 // The settings tab that was open last, which is where Settings goes back to.
-let section = 'capture';
+let section = 'capture-after';
 
 init();
 
@@ -107,6 +134,7 @@ function paintChrome() {
   const glyphs = {
     region: 'region',
     fullscreen: 'fullscreen',
+    allMonitors: 'monitors',
     activeWindow: 'window',
     lastRegion: 'repeat',
     delayed: 'timer',
@@ -132,16 +160,25 @@ function wireNav() {
 }
 
 function showView(id) {
-  // The sidebar's one Settings entry opens whichever tab was open last.
+  // The sidebar's one Settings entry opens whichever page was open last, and
+  // a tab the page that was open last under it.
   if (id === 'settings') id = section;
+  if (id in TABS) id = lastInTab[id];
   const moved = view !== id;
   view = id;
   const inSettings = id in SECTIONS;
-  if (inSettings) section = id;
+  const tab = inSettings ? SECTIONS[id].tab : null;
+  if (inSettings) {
+    section = id;
+    lastInTab[tab] = id;
+  }
   for (const button of document.querySelectorAll('[data-view]')) {
     const target = button.dataset.view;
-    button.classList.toggle('active', target === id || (target === 'settings' && inSettings));
+    button.classList.toggle('active', target === id || target === tab || (target === 'settings' && inSettings));
   }
+  // The second row of tabs belongs to Capture alone.
+  const subtabs = el('subtabs');
+  if (subtabs) subtabs.hidden = tab !== 'capture';
   const library = el('view-library');
   if (moved) setSelecting(false);
   if (!inSettings) {
@@ -555,6 +592,8 @@ async function act(id, action) {
     refreshHistory();
   }
   if (action === 'copy-link' && (await window.snapture.history.copyLink(id))) snack('Link copied');
+  // Opens the GIF maker; the confirmation card says when the GIF is done.
+  if (action === 'make-gif') await window.snapture.history.makeGif(id);
   if (action === 'reveal') await window.snapture.history.reveal(id);
   if (action === 'pin') {
     const pin = !items.find((item) => item.id === id)?.pinned;
@@ -649,10 +688,10 @@ const FORMAT_HINTS = {
 const HOTKEY_LABELS = {
   captureRegion: 'Capture region',
   captureFullscreen: 'Capture entire screen',
+  captureAllMonitors: 'Capture all monitors',
   captureActiveWindow: 'Capture active window',
   captureLastRegion: 'Capture last region',
   delayedCapture: 'Timed capture',
-  recordRegion: 'Record screen (again to stop)',
   scrollCapture: 'Scrolling capture',
 };
 
@@ -698,24 +737,125 @@ function patternExample(pattern, format) {
 
 function renderSettings() {
   const s = settings;
+  const tabs = Object.entries(TABS)
+    .map(([id, entry]) => `
+      <button class="tab" data-view="${id}">${icon(entry.icon, 15)}<span>${entry.label}</span></button>`)
+    .join('');
+  const subtabs = Object.entries(SECTIONS)
+    .filter(([, entry]) => entry.tab === 'capture')
+    .map(([id, entry]) => `
+      <button class="subtab" data-view="${id}">${icon(entry.icon, 14)}<span>${entry.label}</span></button>`)
+    .join('');
   settingsPanel.innerHTML = `
     <header class="settings-head">
       <h1>Settings</h1>
-      <nav class="tabs">
-        ${Object.entries(SECTIONS)
-          .map(
-            ([id, entry]) => `
-            <button class="tab" data-view="${id}">${icon(entry.icon, 15)}<span>${entry.label}</span></button>`,
-          )
-          .join('')}
-      </nav>
+      <nav class="tabs">${tabs}</nav>
+      <nav class="subtabs" id="subtabs" hidden>${subtabs}</nav>
     </header>
     <div class="view-scroll settings-scroll">
-      ${group('capture', [
+      ${group('capture-after', [
+        panel([
+          toggle('copy-clip', 'Copy to clipboard', 'Ready to paste straight away.', s.afterCapture.copyToClipboard),
+          toggle('save-file', 'Save to a file', 'Into the folder chosen under Files.', s.afterCapture.saveToFile),
+          toggle('upload-auto', 'Upload it', 'Sends it to the destination below and copies the link.', s.afterCapture.upload),
+        ], 'Where it goes'),
+        panel([
+          row('Destination', '<span id="up-hint"></span>', `<select id="up-dest"></select>`),
+          toggle('up-copy', 'Copy the link', 'Puts the link on the clipboard instead of the picture.', s.upload.copyLink),
+          `<div class="row stack">
+            ${rowText('ShareX custom uploaders', 'Bring your own .sxcu files: your own server, an image host with a key, a company endpoint. Their keys are stored encrypted.')}
+            <div class="uploaders" id="up-list"></div>
+            <div><button class="btn" id="up-import">${icon('upload', 14)}Import .sxcu</button></div>
+          </div>`,
+        ], 'Uploading', 'Also used when you upload from the library.'),
+        panel([
+          toggle('auto-redact', 'Hide secrets', 'Covers email addresses, API keys, tokens, card numbers, IP addresses and anything labelled as a password before the capture is copied or saved. Adds about a second.', s.afterCapture.autoRedact),
+        ], 'Privacy'),
+        panel([
+          toggle('notify', 'Show a confirmation card', 'Says what happened, with an Edit button, for five seconds.', s.afterCapture.showNotification),
+          toggle('sound', 'Play a sound', '', s.afterCapture.playSound),
+          toggle('open-editor', 'Always open the editor', 'Otherwise it opens only when you ask for it.', s.afterCapture.openEditor),
+        ], 'What you see and hear'),
+      ])}
+
+      ${group('capture-select', [
+        panel([
+          toggle('r-windows', 'Detect windows', 'Highlights the window under the cursor, so one click selects it.', s.region.detectWindows),
+          toggle('r-confirm', 'Capture on release', 'Takes the capture as soon as you let go of the mouse, with no adjusting first.', s.region.confirmOnRelease),
+        ], 'Selecting'),
+        panel([
+          toggle('r-magnifier', 'Pixel magnifier', 'A zoomed view around the cursor, for exact edges.', s.region.showMagnifier),
+          toggle('r-crosshair', 'Crosshair guides', 'Lines across the screen through the cursor.', s.region.showCrosshair),
+          toggle('r-info', 'Readout', 'Position, size and the colour under the cursor.', s.region.showInfo),
+          toggle('r-icons', 'Icon-only buttons', 'Shows Record, Extract, QR, Done and Edit as icons without words. Hover over one to see what it does.', s.region.iconButtons),
+          row('Dim strength', 'How dark everything outside the selection gets.', `
+            <input type="range" id="r-dim" min="0" max="0.85" step="0.05" value="${s.region.dimOpacity}" />
+            <span class="value" id="r-dim-value">${Math.round(s.region.dimOpacity * 100)}%</span>`),
+        ], 'On screen while you select'),
+        panel([
+          row('Countdown', 'How long a timed capture waits, so you can open a menu or hover something first.', `
+            <input type="range" id="r-delay" min="1" max="15" step="1" value="${s.delaySeconds}" />
+            <span class="value" id="r-delay-value">${s.delaySeconds}s</span>`),
+        ], 'Timed capture'),
+      ])}
+
+      ${group('capture-record', [
+        panel([
+          row('Format', 'MP4 is small and sharp. GIF plays anywhere, even where video does not, but is larger.', `
+            <div class="seg" id="rec-format">
+              <button data-value="mp4">MP4</button>
+              <button data-value="gif">GIF</button>
+            </div>`),
+          row('Frame rate', 'Higher is smoother and makes larger files.', `
+            <div class="seg" id="rec-fps">
+              <button data-value="24">24</button>
+              <button data-value="30">30</button>
+              <button data-value="60">60</button>
+            </div>`, '', 'id="rec-fps-row"'),
+          row('Frame rate', 'Lower makes smaller files.', `
+            <div class="seg" id="rec-gif-fps">
+              <button data-value="10">10</button>
+              <button data-value="15">15</button>
+              <button data-value="20">20</button>
+            </div>`, '', 'id="rec-gif-fps-row"'),
+        ], 'Video'),
+        panel([
+          toggle('rec-clicks', 'Clicks', 'A ring wherever the mouse is clicked.', s.recording.showClicks),
+          row('Keys', 'Shortcuts never shows what you type. Every key would also show a password typed while recording.', `
+            <div class="seg" id="rec-keys">
+              <button data-value="off">Off</button>
+              <button data-value="shortcuts">Shortcuts</button>
+              <button data-value="all">Every key</button>
+            </div>`),
+          toggle('rec-webcam', 'Webcam', 'Your camera in a round bubble in a corner.', s.recording.webcam),
+          row('Webcam corner', '', `
+            <div class="seg corners" id="rec-cam-corner">
+              <button data-value="top-left" title="Top left">↖</button>
+              <button data-value="top-right" title="Top right">↗</button>
+              <button data-value="bottom-left" title="Bottom left">↙</button>
+              <button data-value="bottom-right" title="Bottom right">↘</button>
+            </div>`, 'sub', 'id="rec-cam-corner-row"'),
+          row('Webcam size', '', `
+            <div class="seg" id="rec-cam-size">
+              <button data-value="small">Small</button>
+              <button data-value="medium">Medium</button>
+              <button data-value="large">Large</button>
+            </div>`, 'sub', 'id="rec-cam-size-row"'),
+        ], 'Show in the recording', 'Drawn into the recording only, never on your screen.'),
+        panel([
+          toggle('rec-trim', 'Trim or crop before saving', 'Opens the trimmer every time, to cut the start and end or crop the picture. The scissors on the recording bar do this for one recording.', s.recording.trim),
+          toggle('rec-copy', 'Copy the file', 'Paste it straight into a chat or an email as an attachment.', s.recording.copyFile),
+        ], 'When it stops'),
+      ])}
+
+      ${group('files', [
         panel([
           row('Save folder', 'Every capture saved to a file lands here.', `
             <input type="text" id="save-folder" value="${escapeHtml(s.saveFolder)}" readonly />
-            <button class="btn" id="pick-folder">Browse</button>`, 'wide'),
+            <button class="btn" id="pick-folder">Browse</button>
+            <button class="btn" id="open-folder">Open</button>`, 'wide'),
+        ], 'Where'),
+        panel([
           `<div class="row stack">
             ${rowText('File name', 'Type a pattern, or click a token to add it where the cursor is.')}
             <div class="row-control">
@@ -726,7 +866,7 @@ function renderSettings() {
             </div>
             <div class="example">Comes out as <b id="pattern-example"></b></div>
           </div>`,
-        ]),
+        ], 'Name'),
         panel([
           row('Image format', '<span id="format-hint"></span>', `
             <div class="seg" id="format">
@@ -736,95 +876,11 @@ function renderSettings() {
             </div>`),
           row('JPEG quality', 'Higher looks better and takes more space.', `
             <input type="range" id="quality" min="10" max="100" step="1" value="${s.jpegQuality}" />
-            <span class="value" id="quality-value"></span>`, '', 'id="quality-row"'),
+            <span class="value" id="quality-value"></span>`, 'sub', 'id="quality-row"'),
           row('WebP quality', 'At 100% nothing is lost, but the file can come out larger than a PNG.', `
             <input type="range" id="webp-quality" min="10" max="100" step="1" value="${s.webpQuality}" />
-            <span class="value" id="webp-quality-value"></span>`, '', 'id="webp-quality-row"'),
-        ]),
-      ])}
-
-      ${group('after', [
-        panel([
-          toggle('copy-clip', 'Copy to clipboard', 'The image is ready to paste straight away.', s.afterCapture.copyToClipboard),
-          toggle('save-file', 'Save to a file', 'Written to the save folder.', s.afterCapture.saveToFile),
-          toggle('upload-auto', 'Upload it', 'Sends it to the destination chosen under Upload and copies the link.', s.afterCapture.upload),
-        ], 'Where it goes'),
-        panel([
-          toggle('auto-redact', 'Hide secrets', 'Before anything is copied or saved, covers email addresses, API keys, tokens, card numbers, IP addresses and anything labelled as a password. Adds about a second.', s.afterCapture.autoRedact),
-        ], 'Privacy'),
-        panel([
-          toggle('notify', 'Show a confirmation card', 'With an Edit button, for five seconds.', s.afterCapture.showNotification),
-          toggle('sound', 'Play a sound', '', s.afterCapture.playSound),
-          toggle('open-editor', 'Always open the editor', 'Otherwise it opens only when the Edit button is used.', s.afterCapture.openEditor),
-        ], 'What you see and hear'),
-      ])}
-
-      ${group('region', [
-        panel([
-          toggle('r-magnifier', 'Pixel magnifier', 'A zoomed view around the cursor, for exact edges.', s.region.showMagnifier),
-          toggle('r-crosshair', 'Crosshair guides', 'Lines across the screen through the cursor.', s.region.showCrosshair),
-          toggle('r-info', 'Readout', 'Position, size and the colour under the cursor.', s.region.showInfo),
-          toggle('r-windows', 'Detect windows', 'Highlights the window under the cursor so one click selects it.', s.region.detectWindows),
-        ], 'While selecting'),
-        panel([
-          toggle('r-confirm', 'Capture on release', 'Takes the capture as soon as the mouse is let go, with no adjusting first.', s.region.confirmOnRelease),
-          toggle('r-instant', 'Stay ready between captures', 'Only matters when the fast capture helper cannot run: keeps the fallback screen grabber open for 30 seconds so the next capture is instant.', s.region.instantCapture),
-          row('Dim strength', 'How dark everything outside the selection gets.', `
-            <input type="range" id="r-dim" min="0" max="0.85" step="0.05" value="${s.region.dimOpacity}" />
-            <span class="value" id="r-dim-value">${Math.round(s.region.dimOpacity * 100)}%</span>`),
-        ], 'Behaviour'),
-        panel([
-          row('Countdown', 'How long a timed capture waits, to open a menu or hover something first.', `
-            <input type="range" id="r-delay" min="1" max="15" step="1" value="${s.delaySeconds}" />
-            <span class="value" id="r-delay-value">${s.delaySeconds}s</span>`),
-        ], 'Timed capture'),
-      ])}
-
-      ${group('recording', [
-        panel([
-          row('Format', 'MP4 is small and sharp. GIF plays anywhere, even where video does not, but is larger.', `
-            <div class="seg" id="rec-format">
-              <button data-value="mp4">MP4</button>
-              <button data-value="gif">GIF</button>
-            </div>`),
-          row('MP4 frame rate', '', `
-            <div class="seg" id="rec-fps">
-              <button data-value="24">24</button>
-              <button data-value="30">30</button>
-              <button data-value="60">60</button>
-            </div>`),
-          row('GIF frame rate', 'Lower makes smaller files.', `
-            <div class="seg" id="rec-gif-fps">
-              <button data-value="10">10</button>
-              <button data-value="15">15</button>
-              <button data-value="20">20</button>
-            </div>`),
-        ]),
-        panel([
-          toggle('rec-copy', 'Copy the file when done', 'Paste it straight into a chat or an email as an attachment.', s.recording.copyFile),
-        ]),
-      ])}
-
-      ${group('upload', [
-        panel([
-          row('Destination', '<span id="up-hint"></span>', `<select id="up-dest"></select>`),
-          toggle('up-copy', 'Copy the link', 'Puts the link on the clipboard instead of the picture.', s.upload.copyLink),
-        ]),
-        panel([
-          `<div class="row stack">
-            ${rowText('Custom uploaders', 'ShareX .sxcu files: your own server, an image host with a key, a company endpoint.')}
-            <div class="uploaders" id="up-list"></div>
-            <div><button class="btn" id="up-import">Import .sxcu</button></div>
-          </div>`,
-        ], 'From ShareX'),
-      ])}
-
-      ${group('appearance', [
-        panel([
-          toggle('a-system', 'Use the Windows accent colour', 'Follows the colour chosen in Windows settings.', s.appearance.useSystemAccent),
-          row('Accent colour', '<span id="a-accent-hint"></span>', `
-            <input type="color" id="a-accent" value="${s.appearance.accentColor}" ${s.appearance.useSystemAccent ? 'disabled' : ''} />`),
-        ]),
+            <span class="value" id="webp-quality-value"></span>`, 'sub', 'id="webp-quality-row"'),
+        ], 'Format', 'Pictures only. Recordings are MP4 or GIF, set under Capture > Recording.'),
       ])}
 
       ${group('hotkeys', [
@@ -852,7 +908,12 @@ function renderSettings() {
           toggle('g-tray', 'Close button hides to the tray', 'Snapture keeps running, and its hotkeys keep working.', s.general.closeToTray),
         ], 'Startup and tray'),
         panel([
-          row('History limit', 'How many captures the library remembers.', `
+          toggle('a-system', 'Use the Windows accent colour', 'Follows the colour chosen in Windows settings.', s.appearance.useSystemAccent),
+          row('Accent colour', '<span id="a-accent-hint"></span>', `
+            <input type="color" id="a-accent" value="${s.appearance.accentColor}" ${s.appearance.useSystemAccent ? 'disabled' : ''} />`, 'sub', 'id="a-accent-row"'),
+        ], 'Look'),
+        panel([
+          row('History limit', 'How many captures the library remembers. Pinned ones are always kept.', `
             <input type="number" id="g-limit" min="10" max="2000" value="${s.general.historyLimit}" />`),
           toggle('g-index', 'Make captures searchable', 'Reads the text in each capture in the background, so the library can find it by what was on screen.', s.general.indexText),
         ], 'Library'),
@@ -860,16 +921,17 @@ function renderSettings() {
           toggle('g-updates', 'Check for updates automatically', 'Looks for a new release on GitHub when Snapture starts and every few hours.', s.general.checkForUpdates !== false),
           row('Check now', '', `
             <button class="btn" id="check-updates">Check for updates</button>`),
-          row('Report a bug', 'Sends a short report with the log to the developer. No account needed.', `
+          row('Something wrong?', 'Sends a short report with the log to the developer. No account needed.', `
             <button class="btn" id="open-logs">Open log folder</button>
             <button class="btn" id="report-problem">Report a bug</button>`),
-        ], 'Updates and feedback'),
+        ], 'Updates and help'),
         panel([
+          toggle('r-instant', 'Stay ready between captures', 'Only matters when the fast capture helper cannot run on this PC: keeps the fallback screen grabber open for 30 seconds, so the next capture is instant.', s.region.instantCapture),
           row('Restore defaults', 'Puts every setting back the way it shipped.', `
             <button class="btn danger" id="reset-settings">Restore</button>`),
           row('Quit Snapture', 'Stops the app and releases its hotkeys.', `
             <button class="btn" id="quit-app">Quit</button>`),
-        ], 'App'),
+        ], 'Advanced'),
       ])}
     </div>`;
 
@@ -885,8 +947,11 @@ function group(id, parts) {
   </section>`;
 }
 
-function panel(rows, title = '') {
-  return `${title ? `<div class="panel-title">${title}</div>` : ''}<div class="panel">${rows.join('')}</div>`;
+function panel(rows, title = '', note = '') {
+  const head = title
+    ? `<div class="panel-title">${title}${note ? `<span class="panel-note">${note}</span>` : ''}</div>`
+    : '';
+  return `${head}<div class="panel">${rows.join('')}</div>`;
 }
 
 function rowText(title, desc) {
@@ -910,6 +975,7 @@ async function patch(partial) {
 }
 
 function wireSettings() {
+  el('open-folder').onclick = () => window.snapture.settings.openFolder();
   el('pick-folder').onclick = async () => {
     const folder = await window.snapture.settings.chooseFolder();
     if (folder) {
@@ -972,15 +1038,39 @@ function wireSettings() {
   bindCheck('auto-redact', (value) => patch({ afterCapture: { autoRedact: value } }));
   bindCheck('upload-auto', async (value) => {
     await patch({ afterCapture: { upload: value } });
-    if (value && settings.upload.destination === 'none') snack('Choose a destination under Upload');
+    if (value && settings.upload.destination === 'none') snack('Choose a destination just below');
   });
   el('r-delay').oninput = (event) => (el('r-delay-value').textContent = `${event.target.value}s`);
   el('r-delay').onchange = (event) => patch({ delaySeconds: Number(event.target.value) });
 
-  segmented('rec-format', () => settings.recording.format, (value) => patch({ recording: { format: value } }));
+  // Only the frame rate of the format that is chosen.
+  const paintRecFormat = () => {
+    const gif = settings.recording.format === 'gif';
+    el('rec-fps-row').hidden = gif;
+    el('rec-gif-fps-row').hidden = !gif;
+  };
+  segmented('rec-format', () => settings.recording.format, async (value) => {
+    await patch({ recording: { format: value } });
+    paintRecFormat();
+  });
+  paintRecFormat();
   segmented('rec-fps', () => String(settings.recording.fps), (value) => patch({ recording: { fps: Number(value) } }));
   segmented('rec-gif-fps', () => String(settings.recording.gifFps), (value) => patch({ recording: { gifFps: Number(value) } }));
   bindCheck('rec-copy', (value) => patch({ recording: { copyFile: value } }));
+  bindCheck('rec-trim', (value) => patch({ recording: { trim: value } }));
+  bindCheck('rec-clicks', (value) => patch({ recording: { showClicks: value } }));
+  segmented('rec-keys', () => settings.recording.showKeys ?? 'off', (value) => patch({ recording: { showKeys: value } }));
+  const paintWebcam = () => {
+    el('rec-cam-corner-row').hidden = !settings.recording.webcam;
+    el('rec-cam-size-row').hidden = !settings.recording.webcam;
+  };
+  bindCheck('rec-webcam', async (value) => {
+    await patch({ recording: { webcam: value } });
+    paintWebcam();
+  });
+  segmented('rec-cam-corner', () => settings.recording.webcamCorner, (value) => patch({ recording: { webcamCorner: value } }));
+  segmented('rec-cam-size', () => settings.recording.webcamSize, (value) => patch({ recording: { webcamSize: value } }));
+  paintWebcam();
 
   bindCheck('up-copy', (value) => patch({ upload: { copyLink: value } }));
   el('up-dest').onchange = async (event) => {
@@ -1000,6 +1090,7 @@ function wireSettings() {
   bindCheck('r-magnifier', (value) => patch({ region: { showMagnifier: value } }));
   bindCheck('r-crosshair', (value) => patch({ region: { showCrosshair: value } }));
   bindCheck('r-info', (value) => patch({ region: { showInfo: value } }));
+  bindCheck('r-icons', (value) => patch({ region: { iconButtons: value } }));
   bindCheck('r-windows', (value) => patch({ region: { detectWindows: value } }));
   bindCheck('r-confirm', (value) => patch({ region: { confirmOnRelease: value } }));
   bindCheck('r-instant', (value) => patch({ region: { instantCapture: value } }));

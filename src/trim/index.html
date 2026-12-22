@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- The recording comes from the main process as bytes and is shown from a blob. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:"
+    />
+    <title>Trim or crop recording</title>
+    <link rel="stylesheet" href="./trim.css" />
+  </head>
+  <body class="trim-body">
+    <header class="titlebar">
+      <span class="title" id="title">Trim or crop recording</span>
+      <span class="spacer"></span>
+      <div class="actions">
+        <button id="win-close" class="close" title="Close and keep the whole recording"></button>
+      </div>
+    </header>
+
+    <main class="trim">
+      <div class="stage" id="stage">
+        <video id="video" muted playsinline hidden></video>
+        <canvas id="gif" hidden></canvas>
+        <!-- Laid over the picture while cropping; crop-box is the part kept. -->
+        <div class="crop-layer" id="crop-layer" hidden>
+          <div class="crop-box" id="crop-box" tabindex="0" role="group" aria-label="Crop area: arrow keys move it, Ctrl and arrow keys resize it">
+            <span class="crop-size" id="crop-size"></span>
+            <i data-edge="nw"></i><i data-edge="n"></i><i data-edge="ne"></i>
+            <i data-edge="w"></i><i data-edge="e"></i>
+            <i data-edge="sw"></i><i data-edge="s"></i><i data-edge="se"></i>
+          </div>
+        </div>
+        <p class="loading" id="loading">Loading the recording…</p>
+      </div>
+
+      <div class="timeline" id="timeline" aria-label="Trim range">
+        <div class="track"></div>
+        <div class="shade left" id="shade-left"></div>
+        <div class="shade right" id="shade-right"></div>
+        <div class="range" id="range"></div>
+        <div class="handle" id="handle-start" role="slider" tabindex="0" aria-label="Start" title="Drag to set the start (I)"></div>
+        <div class="handle" id="handle-end" role="slider" tabindex="0" aria-label="End" title="Drag to set the end (O)"></div>
+        <div class="playhead" id="playhead"></div>
+      </div>
+
+      <div class="controls">
+        <button class="btn ghost icon-only" id="play" title="Play the kept part (Space)"></button>
+        <button class="btn ghost" id="crop" aria-pressed="false" title="Crop the picture (C)"></button>
+        <span class="times" id="times"></span>
+        <span class="status" id="status" role="status" aria-live="polite"></span>
+        <span class="spacer"></span>
+        <button class="btn ghost danger" id="discard" title="Delete this recording">Discard</button>
+        <button class="btn" id="keep" title="Save the recording as it is">Save whole</button>
+        <button class="btn primary" id="save" title="Save only the part between the handles (Enter)">Save trimmed</button>
+      </div>
+    </main>
+
+    <script type="module" src="./trim.js"></script>
+  </body>
+</html>

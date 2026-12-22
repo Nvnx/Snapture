@@ -1,7 +1,7 @@
 {
   "name": "snapture",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0-beta.1",
   "description": "A fast, no-bloat screen capture and annotation tool for Windows",
   "author": "Nano",
   "license": "MIT",
@@ -20,7 +20,8 @@
     "test": "node --test tests/*.test.cjs"
   },
   "dependencies": {
-    "electron-updater": "^6.6.2"
+    "electron-updater": "^6.6.2",
+    "jsqr": "^1.4.0"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

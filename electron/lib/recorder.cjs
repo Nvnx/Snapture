@@ -17,9 +17,11 @@ const tasks = require('./tasks.cjs');
 const history = require('./history.cjs');
 const windows = require('./windows.cjs');
 const theme = require('./theme.cjs');
+const inputwatch = require('./inputwatch.cjs');
+const trim = require('./trim.cjs');
 const { runPowerShell, psQuote } = require('./helper.cjs');
 
-const BAR_WIDTH = 252;
+const BAR_WIDTH = 284;
 const BAR_HEIGHT = 44;
 const OUTLINE = 2;
 
@@ -75,7 +77,7 @@ function outlineWindow(rect) {
   });
   win.setIgnoreMouseEvents(true);
   win.setContentProtection(true);
-  win.setAlwaysOnTop(true, 'pop-up-menu');
+  win.setAlwaysOnTop(true, 'screen-saver');
   const colour = theme.accent();
   const html = `<html><body style="margin:0;height:100vh;box-sizing:border-box;border:${OUTLINE}px dashed ${colour};background:transparent"></body></html>`;
   win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
@@ -107,10 +109,33 @@ function barWindow(bounds) {
     },
   });
   win.setContentProtection(true);
-  win.setAlwaysOnTop(true, 'pop-up-menu');
+  win.setAlwaysOnTop(true, 'screen-saver');
   win.loadURL(windows.pageURL('recorder'));
   win.once('ready-to-show', () => win.showInactive());
   return win;
+}
+
+// Windows has a single always-on-top layer, and whichever topmost window came
+// forward last wins it: Task Manager, a pinned video, another app's overlay.
+// Set once at the start, the bar and the outline ended up under those, so while
+// recording they are put back on top every so often. Turning always-on-top off
+// and on again is what makes Windows raise them: setting it when it is already
+// set does nothing. Neither step activates the window, so whatever the user is
+// typing into keeps the focus. Both windows are excluded from capture, so this
+// changes what the user sees, never what is recorded.
+const RAISE_EVERY_MS = 750;
+
+function keepOnTop(wins) {
+  const raise = () => {
+    for (const win of wins) {
+      if (win.isDestroyed() || !win.isVisible()) continue;
+      win.setAlwaysOnTop(false);
+      win.setAlwaysOnTop(true, 'screen-saver');
+    }
+  };
+  const timer = setInterval(raise, RAISE_EVERY_MS);
+  timer.unref?.();
+  return timer;
 }
 
 function gifWorker(filePath, width, height) {
@@ -133,10 +158,23 @@ async function start(rect) {
 
   const cfg = settings.load().recording;
   const format = cfg.format === 'gif' ? 'gif' : 'mp4';
+  const extras = extrasOf(cfg);
   const bar = barWindow(barBounds(area, display));
   const outline = outlineWindow(area);
-  session = { bar, outline, format, rect: area, worker: null, filePath: null, size: null, stopping: false };
+  session = {
+    bar,
+    outline,
+    format,
+    rect: area,
+    worker: null,
+    filePath: null,
+    size: null,
+    stopping: false,
+    raising: keepOnTop([outline, bar]),
+    watch: null,
+  };
   onChange(true);
+  watchInput(session, extras, display, area).catch((err) => console.warn('[recorder] input watch failed', err.message));
 
   // Closing the bar any other way - Alt+F4, the app quitting - abandons it.
   bar.on('closed', () => {
@@ -153,9 +191,73 @@ async function start(rect) {
       gifFps: cfg.gifFps,
       gifMaxWidth: cfg.gifMaxWidth,
       accent: theme.accent(),
+      extras,
+      trim: cfg.trim === true,
     });
   });
   return { recording: format };
+}
+
+// What the recording shows on top of the screen, from the settings.
+function extrasOf(cfg) {
+  const corners = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+  const sizes = ['small', 'medium', 'large'];
+  return {
+    clicks: cfg.showClicks === true,
+    keys: ['shortcuts', 'all'].includes(cfg.showKeys) ? cfg.showKeys : 'off',
+    webcam: cfg.webcam === true,
+    webcamCorner: corners.includes(cfg.webcamCorner) ? cfg.webcamCorner : 'bottom-right',
+    webcamSize: sizes.includes(cfg.webcamSize) ? cfg.webcamSize : 'medium',
+  };
+}
+
+// The monitor in physical pixels, which is what the input helper reports in.
+function physicalBounds(display) {
+  try {
+    return screen.dipToScreenRect(null, display.bounds);
+  } catch {
+    const f = display.scaleFactor || 1;
+    const b = display.bounds;
+    return { x: b.x * f, y: b.y * f, width: b.width * f, height: b.height * f };
+  }
+}
+
+// Clicks and keys come from the input helper, which may still have to be
+// built: the recording starts without waiting, and they show up once it runs.
+async function watchInput(owner, extras, display, rect) {
+  const clicks = extras.clicks;
+  const keys = extras.keys !== 'off';
+  if (!clicks && !keys) return;
+  const place = { rect, display: display.bounds, pixels: physicalBounds(display) };
+  const tracker = inputwatch.createKeyTracker(extras.keys);
+  const send = (event) => {
+    if (session !== owner || owner.bar.isDestroyed()) return;
+    owner.bar.webContents.send('recorder:input', event);
+  };
+  const handle = await inputwatch.start({ clicks, keys }, (event) => {
+    if (event.type === 'click') {
+      const at = inputwatch.toArea(event, place);
+      if (at) send({ type: 'click', button: event.button, ...at });
+    } else if (event.type === 'keydown') {
+      const label = tracker.down(event.vk, event.mods);
+      if (label) send({ type: 'key', label });
+    } else if (event.type === 'keyup') {
+      const label = tracker.up(event.vk);
+      if (label) send({ type: 'key', label });
+    }
+  });
+  // The recording ended while the helper was starting.
+  if (session !== owner) {
+    handle?.stop();
+    return;
+  }
+  if (!handle) {
+    tasks.notify('Clicks and keys are not shown', 'The input helper could not start, so this recording goes ahead without them.', {
+      tone: 'warn',
+    });
+    return;
+  }
+  owner.watch = handle;
 }
 
 // The bar has its stream and knows the output size.
@@ -184,6 +286,8 @@ function cleanup() {
   session = null;
   onChange(false);
   if (!ending) return;
+  clearInterval(ending.raising);
+  ending.watch?.stop();
   for (const win of [ending.bar, ending.outline]) if (win && !win.isDestroyed()) win.destroy();
   return ending;
 }
@@ -202,12 +306,19 @@ function failed(message) {
   tasks.notify('Could not record', message || 'The screen could not be captured.', { tone: 'warn' });
 }
 
+// Something the recording goes on without, such as the webcam.
+function warn(message) {
+  if (!session) return;
+  tasks.notify('Recording without the webcam', message || 'The webcam could not be opened.', { tone: 'warn' });
+}
+
 // The recording is over: write it out, and tell the user it is theirs.
-async function finish({ bytes, ext, duration = 0, thumbnail = null }) {
+// `trim` opens the trimmer first: the bar's scissors, or the setting.
+async function finish({ bytes, ext, duration = 0, thumbnail = null, trim: wantsTrim = false }) {
   if (!session) return;
   session.stopping = true;
   const ending = cleanup();
-  const size = ending.size ?? { width: ending.rect.width, height: ending.rect.height };
+  let size = ending.size ?? { width: ending.rect.width, height: ending.rect.height };
   let filePath = ending.filePath;
 
   try {
@@ -230,6 +341,22 @@ async function finish({ bytes, ext, duration = 0, thumbnail = null }) {
     return null;
   } finally {
     tasks.release(filePath);
+  }
+
+  if (wantsTrim) {
+    const fps = ending.format === 'gif' ? settings.load().recording.gifFps : settings.load().recording.fps;
+    const result = await trim.open({ filePath, duration, width: size.width, height: size.height, fps, gifWorker });
+    if (result.action === 'discard') {
+      await fs.promises.rm(filePath, { force: true }).catch(() => {});
+      return null;
+    }
+    if (result.action === 'trimmed') {
+      filePath = result.filePath;
+      duration = result.duration ?? duration;
+      thumbnail = result.thumbnail ?? thumbnail;
+      // A crop changes the size too.
+      size = { width: result.width ?? size.width, height: result.height ?? size.height };
+    }
   }
 
   const entry = history.add({
@@ -258,6 +385,48 @@ async function finish({ bytes, ext, duration = 0, thumbnail = null }) {
   return { filePath, entry };
 }
 
+// A GIF made from a video in the library, in the trimmer's GIF mode. The GIF
+// joins the library on its own, and the video stays as it was.
+async function makeGif(entry) {
+  if (!entry?.filePath || /\.gif$/i.test(entry.filePath)) return null;
+  if (!fs.existsSync(entry.filePath)) {
+    tasks.notify('Could not make a GIF', 'The video is no longer where it was saved.', { tone: 'warn' });
+    return null;
+  }
+  const cfg = settings.load().recording;
+  const result = await trim.open({
+    filePath: entry.filePath,
+    duration: entry.duration,
+    width: entry.width,
+    height: entry.height,
+    fps: cfg.gifFps,
+    gifMaxWidth: cfg.gifMaxWidth,
+    gifWorker,
+    mode: 'gif',
+  });
+  if (result.action !== 'made') return null;
+  const added = history.add({
+    kind: 'recording',
+    filePath: result.filePath,
+    width: result.width ?? entry.width,
+    height: result.height ?? entry.height,
+    duration: result.duration ?? entry.duration,
+    source: 'gif',
+    thumbnail: result.thumbnail ?? entry.thumbnail,
+    text: '',
+  });
+  const main = windows.refs.main;
+  if (main && !main.isDestroyed()) main.webContents.send('history:changed');
+  if (cfg.copyFile) copyFileToClipboard(result.filePath);
+  const kb = (await fs.promises.stat(result.filePath)).size / 1024;
+  const weight = kb > 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.round(kb)} KB`;
+  tasks.notify(cfg.copyFile ? 'GIF copied' : 'GIF saved', `${path.basename(result.filePath)} - ${weight}`, {
+    filePath: result.filePath,
+    thumbnail: result.thumbnail,
+  });
+  return { filePath: result.filePath, entry: added };
+}
+
 // A file, not a picture, on the clipboard - what Explorer puts there on Ctrl+C,
 // and what a chat app takes as an attachment. Electron's clipboard has no file
 // list of its own, so PowerShell is asked to do it; nothing waits on it.
@@ -274,6 +443,8 @@ module.exports = {
   frame,
   finish,
   failed,
+  warn,
+  makeGif,
   active,
   copyFileToClipboard,
   // Told true when a recording starts and false when it ends, however it ends.

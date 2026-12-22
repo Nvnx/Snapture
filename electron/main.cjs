@@ -17,6 +17,7 @@ const codec = require('./lib/codec.cjs');
 const indexer = require('./lib/indexer.cjs');
 const pin = require('./lib/pin.cjs');
 const recorder = require('./lib/recorder.cjs');
+const trim = require('./lib/trim.cjs');
 const redact = require('./lib/redact.cjs');
 const uploader = require('./lib/uploader.cjs');
 const updater = require('./lib/updater.cjs');
@@ -214,6 +215,7 @@ function refreshTrayMenu() {
         : []),
       { label: 'Capture region', accelerator: keys.captureRegion, click: () => flow.startRegionCapture() },
       { label: 'Capture entire screen', accelerator: keys.captureFullscreen, click: () => flow.captureFullscreen() },
+      { label: 'Capture all monitors', accelerator: keys.captureAllMonitors, click: () => flow.captureAllMonitors() },
       { label: 'Capture active window', accelerator: keys.captureActiveWindow, click: () => flow.captureActiveWindow() },
       { label: 'Capture last region', accelerator: keys.captureLastRegion, click: () => flow.captureLastRegion() },
       {
@@ -221,13 +223,13 @@ function refreshTrayMenu() {
         submenu: [
           { label: 'Region', accelerator: keys.delayedCapture, click: () => flow.delayed('region') },
           { label: 'Entire screen', click: () => flow.delayed('fullscreen') },
+          { label: 'All monitors', click: () => flow.delayed('monitors') },
           { label: 'Active window', click: () => flow.delayed('window') },
         ],
       },
       { type: 'separator' },
       {
         label: recording ? 'Stop recording' : 'Record screen',
-        accelerator: keys.recordRegion,
         click: () => flow.startRegionCapture({ intent: 'record' }),
       },
       { label: 'Scrolling capture', accelerator: keys.scrollCapture, click: () => flow.startRegionCapture({ intent: 'scroll' }) },
@@ -265,9 +267,9 @@ function registerHotkeys() {
   const bindings = [
     [keys.captureRegion, () => flow.startRegionCapture()],
     [keys.captureFullscreen, () => flow.captureFullscreen()],
+    [keys.captureAllMonitors, () => flow.captureAllMonitors()],
     [keys.captureActiveWindow, () => flow.captureActiveWindow()],
     [keys.captureLastRegion, () => flow.captureLastRegion()],
-    [keys.recordRegion, () => flow.startRegionCapture({ intent: 'record' })],
     [keys.scrollCapture, () => flow.startRegionCapture({ intent: 'scroll' })],
     [keys.delayedCapture, () => flow.delayed('region')],
   ];
@@ -359,6 +361,7 @@ ipcMain.handle('payload:get', (event) => flow.getPayload(event.sender.id));
 
 ipcMain.handle('capture:region', () => flow.startRegionCapture());
 ipcMain.handle('capture:fullscreen', () => flow.captureFullscreen());
+ipcMain.handle('capture:all-monitors', () => flow.captureAllMonitors());
 ipcMain.handle('capture:active-window', () => flow.captureActiveWindow());
 ipcMain.handle('capture:last-region', () => flow.captureLastRegion());
 ipcMain.handle('capture:record', () => flow.startRegionCapture({ intent: 'record' }));
@@ -592,9 +595,11 @@ ipcMain.handle('history:menu', (event, id) => {
   return new Promise((resolve) => {
     const pick = (action) => () => resolve(action);
     const still = entry.kind !== 'recording';
+    const video = !still && onDisk && !/\.gif$/i.test(entry.filePath);
     const menu = Menu.buildFromTemplate([
       { label: 'Show in folder', enabled: onDisk, click: pick('reveal') },
       ...(still ? [{ label: 'Float on screen', click: pick('float') }] : []),
+      ...(video ? [{ label: 'Make a GIF...', click: pick('make-gif') }] : []),
       { type: 'separator' },
       { label: entry.url ? 'Upload again' : 'Upload', enabled: uploader.configured(), click: pick('upload') },
       ...(entry.url ? [{ label: 'Copy link', click: pick('copy-link') }] : []),
@@ -640,6 +645,7 @@ ipcMain.handle('history:float', async (_event, id) => {
   return true;
 });
 ipcMain.handle('history:upload', (_event, id) => flow.uploadEntry(id));
+ipcMain.handle('history:make-gif', async (_event, id) => !!(await recorder.makeGif(history.find(id))));
 ipcMain.handle('history:copy-link', (_event, id) => {
   const url = history.find(id)?.url;
   if (url) clipboard.writeText(url);
@@ -755,7 +761,15 @@ ipcMain.on('recorder:ready', (_event, info) => recorder.ready(info ?? {}));
 ipcMain.on('recorder:frame', (_event, data, t) => recorder.frame(data, t));
 ipcMain.on('recorder:finish', (_event, result) => recorder.finish(result ?? {}));
 ipcMain.on('recorder:failed', (_event, message) => recorder.failed(message));
+ipcMain.on('recorder:warn', (_event, message) => recorder.warn(message));
 ipcMain.on('recorder:cancel', () => recorder.cancel());
+
+ipcMain.handle('trim:payload', (event) => trim.payload(event.sender));
+ipcMain.handle('trim:decide', (event, action) => trim.decide(event.sender, action));
+ipcMain.handle('trim:save-video', (event, result) => trim.saveVideo(event.sender, result ?? {}));
+ipcMain.handle('trim:gif-begin', (event, size) => trim.gifBegin(event.sender, size ?? {}));
+ipcMain.handle('trim:gif-frame', (event, data, t) => trim.gifFrame(event.sender, data, t));
+ipcMain.handle('trim:gif-end', (event, info) => trim.gifEnd(event.sender, info ?? {}));
 
 /* ------------------------------------------------------------ upload IPC */
 

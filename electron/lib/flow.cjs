@@ -16,6 +16,7 @@ const recorder = require('./recorder.cjs');
 const scroll = require('./scroll.cjs');
 const uploader = require('./uploader.cjs');
 const history = require('./history.cjs');
+const qr = require('./qr.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -45,16 +46,41 @@ function getPayload(webContentsId) {
 // to repaint here any more: the overlay watches its own capture streams and
 // carries on the moment a frame without our windows in it arrives, which is
 // both quicker and more reliable than the fixed 120ms sleep this replaced.
+//
+// Hiding alone is not enough: with Windows' animation effects on, a hidden
+// window fades out over a couple of hundred milliseconds, far longer than the
+// three frames every capture path allows, so the fading window ended up in the
+// picture. Taking its opacity to zero first takes it off the screen on the
+// next frame, and the hide that follows has nothing left to fade. Once the
+// fade would have finished, the opacity goes back, so a hidden window is an
+// ordinary hidden window again however it is next shown (the tray, say, in the
+// middle of a recording).
+const FADE_OUT_MS = 500;
+const fadeTimers = new WeakMap();
+
+function vanish(win) {
+  // A capture straight after another must not have the last one's timer put
+  // the opacity back in the middle of this one's hide.
+  clearTimeout(fadeTimers.get(win));
+  win.setOpacity(0);
+  win.hide();
+  const timer = setTimeout(() => {
+    if (!win.isDestroyed()) win.setOpacity(1);
+  }, FADE_OUT_MS);
+  timer.unref?.();
+  fadeTimers.set(win, timer);
+}
+
 function hideOwnWindows() {
   const hidden = [];
   const main = windows.refs.main;
   if (main && !main.isDestroyed() && main.isVisible()) {
-    main.hide();
+    vanish(main);
     hidden.push(main);
   }
   for (const editor of windows.refs.editors) {
     if (!editor.isDestroyed() && editor.isVisible()) {
-      editor.hide();
+      vanish(editor);
       hidden.push(editor);
     }
   }
@@ -77,7 +103,9 @@ function displaysOf(wins) {
 
 function restoreWindows(hidden) {
   for (const win of hidden) {
-    if (!win.isDestroyed()) win.show();
+    if (win.isDestroyed()) continue;
+    win.show();
+    win.setOpacity(1);
   }
 }
 
@@ -303,7 +331,7 @@ function noteSlowCapture(info, readyAfter) {
 // 'record' or 'scroll'. The overlay then makes that its default action, the
 // one Enter takes.
 async function startRegionCapture({ intent = null } = {}) {
-  // The record hotkey pressed again while recording stops the recording.
+  // Record picked from a menu while already recording stops the recording.
   if (intent === 'record' && recorder.active()) return recorder.stop();
   if (busy) return null;
   busy = true;
@@ -434,7 +462,8 @@ function dismissRegion() {
 //   copy  clipboard only - no file, whatever the settings say
 //   edit  the pipeline, then straight into the editor
 //   text  the words in the selection go to the clipboard, not the picture
-//   pin   floats the selection on screen where it was; nothing is saved
+//   qr    the QR code in the selection is read, and its link or text copied
+//   pin  floats the selection on screen where it was; nothing is saved
 //   record  records the area as a video or GIF
 //   scroll  scrolls the window under it and stitches one long capture
 async function finishFromRegion({ bitmap, width, height, rect, mode = 'done' }) {
@@ -471,6 +500,7 @@ async function finishFromRegion({ bitmap, width, height, rect, mode = 'done' }) 
     }
   }
   if (mode === 'text') return copyText(shot);
+  if (mode === 'qr') return copyQr(shot);
   if (mode === 'pin') {
     pin.open(shot, rect);
     return { opened: 'pin' };
@@ -501,6 +531,19 @@ async function copyText(shot) {
   const lines = text.split('\n');
   tasks.notify('Text copied', lines.length > 1 ? `${lines[0]}  (+${lines.length - 1} more lines)` : lines[0]);
   return { text };
+}
+
+// Like copyText: nothing is saved and nothing joins the history. A link is
+// only copied, never opened: a QR code can point anywhere.
+function copyQr(shot) {
+  const found = qr.decode(shot);
+  if (!found) {
+    tasks.notify('No QR code found', 'Nothing in that selection could be read as a QR code.', { tone: 'warn' });
+    return null;
+  }
+  clipboard.writeText(found.text);
+  tasks.notify(found.kind === 'link' ? 'Link copied' : 'QR code text copied', qr.preview(found.text));
+  return found;
 }
 
 function cancelRegion() {
@@ -621,6 +664,22 @@ async function captureFullscreen() {
   });
 }
 
+// Every monitor in one picture. With a single monitor that is just the screen.
+async function captureAllMonitors() {
+  if (screen.getAllDisplays().length < 2) return captureFullscreen();
+  return runDirectCapture(async (hidden) => {
+    const started = Date.now();
+    const meta = { source: 'fullscreen' };
+    if (grabber.ready()) {
+      if (hidden.length) await delay(HIDE_SETTLE);
+      const shot = await grabber.grabPixels(capture.deskPixels());
+      if (shot) return { image: { bitmap: shot.bitmap, width: shot.width, height: shot.height }, meta };
+    }
+    await settleForFallback(hidden, started);
+    return { image: await capture.captureAllDisplays(), meta };
+  });
+}
+
 async function captureRectDirect(rect, meta, hidden) {
   const started = Date.now();
   const display = capture.displayAt({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 });
@@ -728,7 +787,7 @@ async function uploadEntry(id, image = null) {
   const entry = history.find(id);
   if (!entry) return null;
   if (!uploader.configured()) {
-    tasks.notify('No upload destination', 'Choose one in Settings, under Upload.', { tone: 'warn' });
+    tasks.notify('No upload destination', 'Choose one in Settings > Capture > After capture.', { tone: 'warn' });
     return null;
   }
   try {
@@ -774,6 +833,7 @@ function delayed(kind = 'region', seconds = settings.load().delaySeconds) {
   const run = {
     region: () => startRegionCapture(),
     fullscreen: () => captureFullscreen(),
+    monitors: () => captureAllMonitors(),
     window: () => captureActiveWindow(),
   }[kind];
   if (!run) return null;
@@ -826,6 +886,7 @@ module.exports = {
   finishFromRegion,
   cancelRegion,
   captureFullscreen,
+  captureAllMonitors,
   captureActiveWindow,
   captureLastRegion,
   delayed,

@@ -72,6 +72,7 @@ contextBridge.exposeInMainWorld('snapture', {
   capture: {
     region: () => invoke('capture:region'),
     fullscreen: () => invoke('capture:fullscreen'),
+    allMonitors: () => invoke('capture:all-monitors'),
     activeWindow: () => invoke('capture:active-window'),
     lastRegion: () => invoke('capture:last-region'),
     record: () => invoke('capture:record'),
@@ -131,6 +132,7 @@ contextBridge.exposeInMainWorld('snapture', {
     edit: (id) => invoke('history:edit', id),
     pinToScreen: (id) => invoke('history:float', id),
     upload: (id) => invoke('history:upload', id),
+    makeGif: (id) => invoke('history:make-gif', id),
     copyLink: (id) => invoke('history:copy-link', id),
     onChanged: (handler) => on('history:changed', handler),
     // More captures have had their text read; nothing else about them changed.
@@ -169,7 +171,20 @@ contextBridge.exposeInMainWorld('snapture', {
     frame: (data, t) => ipcRenderer.send('recorder:frame', data, t),
     finish: (result) => ipcRenderer.send('recorder:finish', result),
     failed: (message) => ipcRenderer.send('recorder:failed', message),
+    warn: (message) => ipcRenderer.send('recorder:warn', message),
     cancel: () => ipcRenderer.send('recorder:cancel'),
+    // Clicks and key labels to draw into the recording: see lib/inputwatch.cjs
+    onInput: (handler) => on('recorder:input', handler),
+  },
+
+  // The trimmer that can open when a recording stops: see lib/trim.cjs
+  trim: {
+    payload: () => invoke('trim:payload'),
+    decide: (action) => invoke('trim:decide', action),
+    saveVideo: (result) => invoke('trim:save-video', result),
+    gifBegin: (size) => invoke('trim:gif-begin', size),
+    gifFrame: (data, t) => invoke('trim:gif-frame', data, t),
+    gifEnd: (info) => invoke('trim:gif-end', info),
   },
 
   upload: {

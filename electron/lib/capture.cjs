@@ -74,6 +74,53 @@ async function captureFullscreen() {
   return { image: grab.image, bounds: grab.bounds };
 }
 
+// Where a monitor sits in physical pixels. Monitors can run at different
+// scales, so each one is converted on its own rather than scaling the desk.
+function pixelBounds(display) {
+  try {
+    return screen.dipToScreenRect(null, display.bounds);
+  } catch {
+    return display.bounds;
+  }
+}
+
+// The whole desk, every monitor at its own resolution, as Windows lays them
+// out. Where the monitors do not line up, the gap is black.
+function deskPixels(displays = screen.getAllDisplays()) {
+  const rects = displays.map(pixelBounds);
+  const x = Math.min(...rects.map((r) => r.x));
+  const y = Math.min(...rects.map((r) => r.y));
+  const right = Math.max(...rects.map((r) => r.x + r.width));
+  const bottom = Math.max(...rects.map((r) => r.y + r.height));
+  return { x, y, width: right - x, height: bottom - y };
+}
+
+// Every monitor in one picture, put together from the desktopCapturer grabs:
+// the slow road, for when the helper is not running.
+async function captureAllDisplays() {
+  const displays = screen.getAllDisplays();
+  const desk = deskPixels(displays);
+  const grabs = await grabDisplays();
+  const stride = desk.width * 4;
+  const bitmap = Buffer.alloc(stride * desk.height, Buffer.from([0, 0, 0, 255]));
+  for (const grab of grabs) {
+    const display = displays.find((d) => d.id === grab.id);
+    if (!display || grab.image.isEmpty()) continue;
+    const at = pixelBounds(display);
+    const left = at.x - desk.x;
+    const top = at.y - desk.y;
+    const width = Math.min(grab.pixelWidth, desk.width - left);
+    const height = Math.min(grab.pixelHeight, desk.height - top);
+    if (left < 0 || top < 0 || width <= 0 || height <= 0) continue;
+    const pixels = grab.image.toBitmap();
+    for (let row = 0; row < height; row += 1) {
+      const from = row * grab.pixelWidth * 4;
+      pixels.copy(bitmap, (top + row) * stride + left * 4, from, from + width * 4);
+    }
+  }
+  return { bitmap, width: desk.width, height: desk.height };
+}
+
 async function captureRect(dipRect) {
   const grabs = await grabDisplays();
   const centre = { x: dipRect.x + dipRect.width / 2, y: dipRect.y + dipRect.height / 2 };
@@ -89,5 +136,7 @@ module.exports = {
   cropDisplay,
   captureFullscreen,
   captureRect,
+  captureAllDisplays,
+  deskPixels,
   toTransfer,
 };
