@@ -45,3 +45,37 @@ test('boxes are padded so no stroke peeks out', () => {
   const [box] = findIn(line('someone@example.com'));
   assert.ok(box.x < 0 && box.y < 0 && box.width > 50 && box.height > 20);
 });
+
+test('keys still match when the OCR splits or misreads them', () => {
+  // An underscore read as the gap between two words.
+  assert.deepEqual(kinds('sk_test 51NxDemoKeyR7wQpL2vZ9mK4aB8cT'), ['key']);
+  assert.deepEqual(kinds('ghp abcdefghijklmnopqrstuvwxyz0123'), ['key']);
+  // A capital I read as a lowercase l.
+  assert.deepEqual(kinds('AKIAlOSFODNN7EXAMPLE'), ['key']);
+});
+
+// A two-column table as the OCR reports it: each label and each value a line
+// of its own, matched up only by sitting on the same row.
+const cell = (text, line, x, y) => ({ text, line, x, y, width: text.length * 10, height: 20 });
+
+test('a value beside a secret label is covered', () => {
+  const words = [cell('API', 0, 0, 100), cell('key', 0, 40, 100), cell('Qx7Lm2', 1, 300, 102), cell('Server', 2, 0, 140), cell('db1', 3, 300, 140)];
+  const boxes = findIn(words, 800);
+  assert.equal(boxes.length, 1);
+  assert.equal(boxes[0].kind, 'secret');
+  assert.ok(boxes[0].x < 300 && boxes[0].x + boxes[0].width > 360, 'covers Qx7Lm2');
+  assert.ok(boxes[0].y < 102 && boxes[0].y + boxes[0].height > 122);
+});
+
+test('a secret label with no value read covers the rest of its row', () => {
+  // Long random strings are what the engine most often drops altogether.
+  const words = [cell('Access', 0, 0, 100), cell('key', 0, 70, 100), cell('Contact', 1, 0, 140)];
+  const [box] = findIn(words, 800);
+  assert.equal(box.kind, 'secret');
+  assert.ok(box.x > 100 && box.x + box.width >= 800, `box ${box.x}..${box.x + box.width}`);
+  assert.ok(box.y <= 100 && box.y + box.height >= 120);
+});
+
+test('a secret named in a sentence is not a label', () => {
+  assert.deepEqual(kinds('Rotate your API key every month'), []);
+});

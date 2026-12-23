@@ -13,11 +13,13 @@ const ocr = require('./ocr.cjs');
 // group cover only that group: the label stays readable, the value does not.
 const RULES = [
   ['email', /[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z]{2,}/gi],
-  // Provider keys with a recognisable prefix.
-  ['key', /\b(?:sk|pk|rk)[-_](?:live|test|proj|ant[-_]api\d*)?[-_]?[A-Za-z0-9_-]{16,}/g],
-  ['key', /\bgh[pousr]_[A-Za-z0-9]{20,}/g],
-  ['key', /\bgithub_pat_[A-Za-z0-9_]{20,}/g],
-  ['key', /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g],
+  // Provider keys with a recognisable prefix. The OCR engine often reads an
+  // underscore as a gap between two words, and a capital I as l or |, so those
+  // are allowed for too.
+  ['key', /\b(?:sk|pk|rk)(?:[-_](?:live|test|proj|ant[-_]api\d*)?[-_]?|[-_ ](?:live|test|proj)[-_ ])[A-Za-z0-9_-]{16,}/g],
+  ['key', /\bgh[pousr][_ ][A-Za-z0-9]{20,}/g],
+  ['key', /\bgithub[_ ]pat[_ ][A-Za-z0-9_]{20,}/g],
+  ['key', /\b(?:AKIA|ASIA)[0-9A-Zl|]{16}\b/g],
   ['key', /\bxox[abposr]-[A-Za-z0-9-]{10,}/g],
   ['key', /\bAIza[0-9A-Za-z_-]{30,}/g],
   ['key', /\bglpat-[A-Za-z0-9_-]{20,}/g],
@@ -32,6 +34,12 @@ const RULES = [
   // A git commit id is long and random too, but nobody needs it hidden.
   ['token', /\b[A-Za-z0-9_\-+/=]{32,}\b/g, (match) => /\d/.test(match) && /[A-Za-z]/.test(match) && !/^[0-9a-f]{40}$/.test(match)],
 ];
+
+// A line that is nothing but the name of a secret: the label column of a
+// settings page or a table, whose value the engine reports as a line of its own
+// (or not at all, since long random strings are what it most often fails to
+// read).
+const LABEL = /^(?:api[ _-]?key|access[ _-]?key|secret(?:[ _-]?(?:access[ _-]?)?key)?|client[ _-]?secret|private[ _-]?key|(?:access|auth|bearer|refresh)?[ _-]?token|password|passwd|passcode)\s*[:=]?$/i;
 
 function luhn(digits) {
   if (digits.length < 13 || digits.length > 19) return false;
@@ -53,7 +61,8 @@ function linesOf(words) {
   const lines = new Map();
   for (const word of words) {
     let line = lines.get(word.line);
-    if (!line) lines.set(word.line, (line = { text: '', spans: [] }));
+    if (!line) lines.set(word.line, (line = { text: '', spans: [], words: [] }));
+    line.words.push(word);
     if (line.text) line.text += ' ';
     line.spans.push({ start: line.text.length, end: line.text.length + word.text.length, word });
     line.text += word.text;
@@ -62,10 +71,13 @@ function linesOf(words) {
 }
 
 // The boxes to cover, in the picture's pixels, each a little larger than the
-// words so no stroke of a letter peeks out from under it.
-function findIn(words) {
+// words so no stroke of a letter peeks out from under it. `width` is the
+// picture's, for a labelled value the engine could not read.
+function findIn(words, width) {
   const boxes = [];
-  for (const line of linesOf(words)) {
+  const lines = linesOf(words);
+  const coveredWords = new Set();
+  for (const line of lines) {
     const covered = new Set();
     for (const [kind, pattern, check] of RULES) {
       pattern.lastIndex = 0;
@@ -75,20 +87,49 @@ function findIn(words) {
         const [start, end] = match.indices[1] ?? match.indices[0];
         const hit = line.spans.filter((span) => span.start < end && span.end > start && !covered.has(span));
         if (!hit.length) continue;
-        for (const span of hit) covered.add(span);
+        for (const span of hit) {
+          covered.add(span);
+          coveredWords.add(span.word);
+        }
         boxes.push({ kind, ...union(hit.map((span) => span.word)) });
       }
     }
   }
+  boxes.push(...labelled(lines, words, coveredWords, width));
   return boxes;
 }
 
-function union(words) {
+// Values beside a label line: the words to its right on the same row, or, when
+// the engine read nothing there, the row itself out to the picture's edge.
+function labelled(lines, words, coveredWords, width) {
+  const boxes = [];
+  const right = width ?? Math.max(...words.map((w) => w.x + w.width));
+  for (const line of lines) {
+    if (!LABEL.test(line.text.trim())) continue;
+    const label = union(line.words, 0);
+    const mid = label.y + label.height / 2;
+    const beside = words.filter(
+      (w) => !line.words.includes(w) && w.x >= label.x + label.width && w.y <= mid && w.y + w.height >= mid,
+    );
+    if (beside.length) {
+      const fresh = beside.filter((w) => !coveredWords.has(w));
+      for (const w of fresh) coveredWords.add(w);
+      if (fresh.length) boxes.push({ kind: 'secret', ...union(fresh) });
+      continue;
+    }
+    const x = label.x + label.width + label.height;
+    if (x >= right) continue;
+    boxes.push({ kind: 'secret', ...union([{ x, y: label.y, width: right - x, height: label.height }]) });
+  }
+  return boxes;
+}
+
+function union(words, padding) {
   const x0 = Math.min(...words.map((w) => w.x));
   const y0 = Math.min(...words.map((w) => w.y));
   const x1 = Math.max(...words.map((w) => w.x + w.width));
   const y1 = Math.max(...words.map((w) => w.y + w.height));
-  const pad = Math.max(2, Math.round((y1 - y0) * 0.25));
+  const pad = padding ?? Math.max(2, Math.round((y1 - y0) * 0.25));
   return {
     x: Math.floor(x0 - pad),
     y: Math.floor(y0 - pad),
@@ -101,7 +142,7 @@ function union(words) {
 async function find(image) {
   const { words, error } = await ocr.recognizeWords(image);
   if (error) return { error };
-  return { boxes: findIn(words) };
+  return { boxes: findIn(words, image.getSize().width) };
 }
 
 const BAR = [0x1c, 0x1c, 0x1e]; // B, G, R: near-black, the usual redaction bar
