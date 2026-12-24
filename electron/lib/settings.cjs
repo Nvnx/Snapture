@@ -83,6 +83,7 @@ const DEFAULTS = {
   // Region selector behaviour.
   region: {
     showMagnifier: true,
+    magnifierShape: 'square', // square | circle
     showCrosshair: true,
     showInfo: true,
     // Drops the words from the selection's buttons; hovering still names them.

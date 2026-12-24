@@ -785,6 +785,11 @@ function renderSettings() {
         ], 'Selecting'),
         panel([
           toggle('r-magnifier', 'Pixel magnifier', 'A zoomed view around the cursor, for exact edges.', s.region.showMagnifier),
+          row('Magnifier shape', '', `
+            <div class="seg" id="r-mag-shape">
+              <button data-value="square">Square</button>
+              <button data-value="circle">Circle</button>
+            </div>`, 'sub', 'id="r-mag-shape-row"'),
           toggle('r-crosshair', 'Crosshair guides', 'Lines across the screen through the cursor.', s.region.showCrosshair),
           toggle('r-info', 'Readout', 'Position, size and the colour under the cursor.', s.region.showInfo),
           toggle('r-icons', 'Icon-only buttons', 'Shows Record, Extract, QR, Done and Edit as icons without words. Hover over one to see what it does.', s.region.iconButtons),
@@ -1087,7 +1092,15 @@ function wireSettings() {
   };
   paintUploads();
 
-  bindCheck('r-magnifier', (value) => patch({ region: { showMagnifier: value } }));
+  const paintMagnifier = () => {
+    el('r-mag-shape-row').hidden = !settings.region.showMagnifier;
+  };
+  bindCheck('r-magnifier', async (value) => {
+    await patch({ region: { showMagnifier: value } });
+    paintMagnifier();
+  });
+  segmented('r-mag-shape', () => settings.region.magnifierShape ?? 'square', (value) => patch({ region: { magnifierShape: value } }));
+  paintMagnifier();
   bindCheck('r-crosshair', (value) => patch({ region: { showCrosshair: value } }));
   bindCheck('r-info', (value) => patch({ region: { showInfo: value } }));
   bindCheck('r-icons', (value) => patch({ region: { iconButtons: value } }));

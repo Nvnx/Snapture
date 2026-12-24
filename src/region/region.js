@@ -35,9 +35,10 @@ const sampler = document.createElement('canvas').getContext('2d', { willReadFreq
 sampler.canvas.width = 1;
 sampler.canvas.height = 1;
 
-const MAG_SIZE = 132;
+// An odd number of cells, so the pixel under the cursor is exactly central.
 const MAG_ZOOM = 8;
-const MAG_CELLS = Math.round(MAG_SIZE / MAG_ZOOM);
+const MAG_CELLS = 17;
+const MAG_SIZE = MAG_CELLS * MAG_ZOOM;
 
 const state = {
   origin: { x: 0, y: 0 },
@@ -45,6 +46,7 @@ const state = {
   windows: [],
   options: {
     showMagnifier: true,
+    magnifierShape: 'square',
     showCrosshair: true,
     showInfo: true,
     iconButtons: false,
@@ -213,6 +215,7 @@ async function begin(payload) {
   state.origin = { x: payload.virtualBounds.x, y: payload.virtualBounds.y };
   Object.assign(state.options, payload.settings ?? {});
   state.magnifierOn = state.options.showMagnifier;
+  magnifier.classList.toggle('circle', state.options.magnifierShape === 'circle');
   state.screens = [];
   state.sel = null;
   state.drag = null;
@@ -474,7 +477,7 @@ function layoutCrosshair() {
   hairH.style.transform = `translateY(${Math.round(state.pointer.y)}px)`;
 }
 
-// The only thing still redrawn per frame, and it is 132x132 pixels.
+// The only thing still redrawn per frame, and it is 136x136 pixels.
 function layoutMagnifier() {
   if (!state.magnifierOn) {
     magnifier.hidden = true;
@@ -551,7 +554,7 @@ function layoutHud() {
   const monitor = screenAt(state.pointer)?.rect;
   const limitX = monitor ? monitor.x + monitor.width : window.innerWidth;
   const limitY = monitor ? monitor.y + monitor.height : window.innerHeight;
-  const offset = state.magnifierOn ? MAG_SIZE + 30 : 24;
+  const offset = state.magnifierOn ? MAG_SIZE + 34 : 24;
   let x = state.pointer.x + 22;
   let y = state.pointer.y + offset;
   if (x + hudBox.w + 10 > limitX) x = state.pointer.x - hudBox.w - 22;

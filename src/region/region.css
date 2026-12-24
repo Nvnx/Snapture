@@ -135,9 +135,19 @@
 #magnifier {
   top: 0;
   left: 0;
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  /* White between two dark lines, so it stands out on any background. Drawn as
+     shadows because a border would shrink the canvas and blur its pixels. */
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.85),
+    0 0 0 3px #fff,
+    0 0 0 4px rgba(0, 0, 0, 0.85),
+    0 6px 20px 4px rgba(0, 0, 0, 0.55);
   image-rendering: pixelated;
   will-change: transform;
+}
+
+#magnifier.circle {
+  border-radius: 50%;
 }
 
 /* ------------------------------------------------------------------ hud */
